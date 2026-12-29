@@ -62,7 +62,7 @@ priv fn speak(args:Vec<str>) -> u8 needs {Cocoa,Services,Bridge,objc.BlockRuntim
 
 pub fn devices(video:bool) -> Vec<str> needs {Cocoa} {
     let ids:Vec<str> = []
-    let media = ns(if video { "vide" } else { "soun" })
+    let media = ns(if video { "muxx" } else { "soun" })
     let list = arg(cls(c"AVCaptureDevice"),c"devicesWithMediaType:",media)
     for i in 0..msg(list,c"count") {
         let device = at(list,i)

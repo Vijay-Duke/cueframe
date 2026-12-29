@@ -1,0 +1,166 @@
+namespace kit
+
+// Host methods run on the UI thread. ReplayKit, timer and upload completions
+// retain only Foundation objects and file names owned by this capture.
+extern service Apple {
+    fn cls(name:std.ffi.CStr) -> u64 = "objc_getClass"
+    fn selector(name:std.ffi.CStr) -> u64 = "sel_registerName"
+    fn msg(obj:u64,action:u64) -> u64 = "objc_msgSend"
+    fn arg(obj:u64,action:u64,a:u64) -> u64 = "objc_msgSend"
+    fn pair(obj:u64,action:u64,a:u64,b:u64) -> u64 = "objc_msgSend"
+    fn three(obj:u64,action:u64,a:u64,b:u64,c:u64) -> u64 = "objc_msgSend"
+    fn string(obj:u64,action:u64,s:std.ffi.CStr) -> u64 = "objc_msgSend"
+    fn number(obj:u64,action:u64,n:f64) -> u64 = "objc_msgSend"
+    fn seconds(obj:u64,action:u64) -> f64 = "objc_msgSend"
+    fn keep(obj:u64,key:u64,value:u64,policy:u64) = "objc_setAssociatedObject"
+    fn get(obj:u64,key:u64) -> u64 = "objc_getAssociatedObject"
+    fn bytes(obj:u64,action:u64,@ptr data:[u8],len:u64) = "objc_msgSend"
+    @objc_block("once") fn completion(f:u64 -> ()) -> objc.OnceBlock<fn(u64) -> ()>
+    @objc_block("once") fn finished(f:(u64,u64,u64) -> ()) -> objc.OnceBlock<fn(u64,u64,u64) -> ()>
+    @objc_block("repeatable") fn tick(f:u64 -> ()) -> objc.ObjcBlock<fn(u64) -> ()>
+    fn timer(obj:u64,action:u64,delay:f64,repeat:bool,block:objc.ObjcBlock<fn(u64) -> ()>) -> u64 = "objc_msgSend"
+    fn start(obj:u64,action:u64,block:objc.OnceBlock<fn(u64) -> ()>) = "objc_msgSend"
+    fn finish(obj:u64,action:u64,url:u64,block:objc.OnceBlock<fn(u64) -> ()>) = "objc_msgSend"
+    fn upload(obj:u64,action:u64,request:u64,file:u64,block:objc.OnceBlock<fn(u64,u64,u64) -> ()>) -> u64 = "objc_msgSend"
+}
+priv fn sel(s:std.ffi.CStr) -> u64 needs {Apple} {Apple.selector(s)}
+priv fn msg(o:u64,s:std.ffi.CStr) -> u64 needs {Apple} {Apple.msg(o,sel(s))}
+priv fn arg(o:u64,s:std.ffi.CStr,v:u64) -> u64 needs {Apple} {Apple.arg(o,sel(s),v)}
+priv fn text(s:std.ffi.CStr) -> u64 needs {Apple} {Apple.string(Apple.cls(c"NSString"),sel(c"stringWithUTF8String:"),s)}
+priv fn number(n:f64) -> u64 needs {Apple} {Apple.number(Apple.cls(c"NSNumber"),sel(c"numberWithDouble:"),n)}
+priv fn put(d:u64,k:std.ffi.CStr,v:u64) needs {Apple} {let _=Apple.pair(d,sel(c"setObject:forKey:"),v,text(k))}
+priv fn get(d:u64,k:std.ffi.CStr) -> u64 needs {Apple} {arg(d,c"objectForKey:",text(k))}
+priv fn dictionary() -> u64 needs {Apple} {msg(Apple.cls(c"NSMutableDictionary"),c"dictionary")}
+priv fn push(d:u64,k:std.ffi.CStr,v:u64) needs {Apple} {
+    if get(d,k)==0 {put(d,k,msg(Apple.cls(c"NSMutableArray"),c"array"))}
+    let _=arg(get(d,k),c"addObject:",v)
+}
+priv fn now() -> f64 needs {Apple} {Apple.seconds(msg(Apple.cls(c"NSProcessInfo"),c"processInfo"),sel(c"systemUptime"))}
+priv fn recorder() -> u64 needs {Apple} {msg(Apple.cls(c"RPScreenRecorder"),c"sharedRecorder")}
+priv fn state() -> u64 needs {Apple} {Apple.get(Apple.cls(c"NSProcessInfo"),sel(c"cueframeCaptureState"))}
+priv fn path(base:u64,ext:std.ffi.CStr) -> u64 needs {Apple} {arg(base,c"stringByAppendingPathExtension:",text(ext))}
+priv fn url(p:u64) -> u64 needs {Apple} {arg(Apple.cls(c"NSURL"),c"fileURLWithPath:",p)}
+priv fn data(p:u64) -> u64 needs {Apple} {arg(Apple.cls(c"NSData"),c"dataWithContentsOfFile:",p)}
+priv fn write(p:u64,blob:u64) -> bool needs {Apple} {Apple.pair(blob,sel(c"writeToFile:atomically:"),p,1)&1==1}
+priv fn serialize(d:u64) -> u64 needs {Apple} {Apple.three(Apple.cls(c"NSJSONSerialization"),sel(c"dataWithJSONObject:options:error:"),d,0,0)}
+priv fn setup(base:u64,app:u64,width:f64,height:f64) -> u64 needs {Apple} {
+    let d=dictionary()
+    let log=dictionary()
+    put(log,c"app",app)
+    put(log,c"device",text(c"iPhone"))
+    put(log,c"width",number(width))
+    put(log,c"height",number(height))
+    put(log,c"context",dictionary())
+    put(d,c"log",log)
+    put(d,c"base",base)
+    put(d,c"start",number(now()))
+    put(d,c"status",number(1.0))
+    Apple.keep(Apple.cls(c"NSProcessInfo"),sel(c"cueframeCaptureState"),d,769)
+    d
+}
+priv fn timestamp() -> f64 needs {Apple} {std.num.max(0.0,now()-Apple.seconds(get(state(),c"start"),sel(c"doubleValue")))}
+priv fn status() -> u64 needs {Apple} {msg(get(state(),c"status"),c"unsignedIntegerValue")}
+priv fn pack(base:u64) -> bool needs {Apple} {
+    let json=data(path(base,c"json"))
+    let movie=data(path(base,c"mp4"))
+    let n=msg(json,c"length")
+    if n==0 || n>8388608 || msg(movie,c"length")==0 || msg(movie,c"length")+n+4>262144000 {return false}
+    let header:Vec<u8> = [(n>>24).to_u8(),((n>>16)&255).to_u8(),((n>>8)&255).to_u8(),(n&255).to_u8()]
+    let payload=msg(Apple.cls(c"NSMutableData"),c"data")
+    Apple.bytes(payload,sel(c"appendBytes:length:"),header,4)
+    let _=arg(payload,c"appendData:",json)
+    let _=arg(payload,c"appendData:",movie)
+    write(path(base,c"pending"),payload)
+}
+priv fn begin(base:u64,app:u64,width:f64,height:f64,mic:bool) -> u32 needs {Apple,objc.BlockRuntime} {
+    if status()>=1 && status()<=3 {return 1}
+    let r=recorder()
+    if msg(r,c"isAvailable")&1==0 || msg(r,c"isRecording")&1==1 {return 2}
+    let manager=msg(Apple.cls(c"NSFileManager"),c"defaultManager")
+    for suffix in [c"mp4",c"json",c"pending"] {
+        if arg(manager,c"fileExistsAtPath:",path(base,suffix))&1==1 {return 3}
+    }
+    let d=setup(base,app,width,height)
+    let _=arg(r,c"setMicrophoneEnabled:",if mic {1} else {0})
+    let cb=Apple.completion { error =>
+        put(d,c"start",number(now()))
+        put(d,c"status",number(if error==0 {2.0} else {9.0}))
+    }
+    defer objc.once_block_release(move cb)
+    Apple.start(r,sel(c"startRecordingWithHandler:"),cb)
+    0
+}
+priv fn stop() -> u32 needs {Apple,objc.BlockRuntime} {
+    if status()!=2 || get(state(),c"external")!=0 {return 1}
+    let d=state()
+    let base=get(d,c"base")
+    let saved=write(path(base,c"json"),serialize(get(d,c"log")))
+    put(d,c"status",number(3.0))
+    let cb=Apple.completion { error =>
+        let ok=error==0 && saved && pack(base)
+        put(d,c"status",number(if ok {4.0} else {9.0}))
+    }
+    defer objc.once_block_release(move cb)
+    Apple.finish(recorder(),sel(c"stopRecordingWithOutputURL:completionHandler:"),url(path(base,c"mp4")),cb)
+    0
+}
+
+@export("cue_start")
+pub fn start(base:std.ffi.CStr,app:std.ffi.CStr,width:u32,height:u32,mic:bool) -> u32 {
+    provide {Apple,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        begin(text(base),text(app),width.to_f64(),height.to_f64(),mic)
+    }}
+}
+@export("cue_stop")
+pub fn end() -> u32 {provide {Apple,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {stop()}}}
+@export("cue_status")
+pub fn current() -> u64 {provide {Apple} {status()}}
+@export("cue_touch")
+pub fn touch(id:u32,phase:u32,x:f64,y:f64,label:std.ffi.CStr) {
+    provide {Apple} {
+        if status()!=2 || phase>3 {return}
+        let item=dictionary()
+        put(item,c"t",number(timestamp()))
+        put(item,c"id",number(id.to_f64()))
+        put(item,c"phase",text(if phase==0 {c"down"} else if phase==1 {c"move"} else if phase==2 {c"up"} else {c"cancel"}))
+        put(item,c"x",number(x))
+        put(item,c"y",number(y))
+        put(item,c"label",text(label))
+        push(get(state(),c"log"),c"touches",item)
+    }
+}
+@export("cue_note")
+pub fn note(kind:u32,key:std.ffi.CStr,value:std.ffi.CStr) {
+    provide {Apple} {
+        if status()!=2 {return}
+        let log=get(state(),c"log")
+        let t=number(timestamp())
+        if kind==0 {put(get(log,c"context"),key,text(value));return}
+        if kind==1 {push(log,c"markers",t);return}
+        let item=dictionary()
+        put(item,c"t",t)
+        put(item,if kind==2 {c"name"} else {c"label"},text(value))
+        push(log,if kind==2 {c"screens"} else {c"events"},item)
+    }
+}
+@export("cue_stroke")
+pub fn draw(first:bool,x:f64,y:f64) {
+    provide {Apple} {
+        if status()!=2 {return}
+        let log=get(state(),c"log")
+        let t=number(timestamp())
+        if first || get(log,c"strokes")==0 {
+            let item=dictionary()
+            put(item,c"t0",t)
+            push(log,c"strokes",item)
+        }
+        let stroke=msg(get(log,c"strokes"),c"lastObject")
+        put(stroke,c"t1",t)
+        let point=msg(Apple.cls(c"NSMutableArray"),c"array")
+        for v in [number(x),number(y),t] {let _=arg(point,c"addObject:",v)}
+        push(stroke,c"points",point)
+    }
+}
+@export("cue_pack")
+pub fn enqueue(base:std.ffi.CStr) -> bool {provide {Apple} {pack(text(base))}}
+

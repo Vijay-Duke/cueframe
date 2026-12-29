@@ -1,0 +1,110 @@
+namespace kit
+
+// Native hooks are also usable by hosts which already record their own movie.
+@export("cue_timeline")
+pub fn timeline(base:std.ffi.CStr,app:std.ffi.CStr,width:u32,height:u32) -> bool {
+    provide {Apple} {
+        if status()>=1 && status()<=3 || width==0 || height==0 {return false}
+        let d=setup(text(base),text(app),width.to_f64(),height.to_f64())
+        put(d,c"external",number(1.0))
+        put(d,c"status",number(2.0))
+        true
+    }
+}
+@export("cue_commit")
+pub fn commit() -> bool {
+    provide {Apple} {
+        let d=state()
+        if status()!=2 || get(d,c"external")==0 {return false}
+        let saved=write(path(get(d,c"base"),c"json"),serialize(get(d,c"log")))
+        if saved {put(d,c"status",number(4.0))}
+        saved
+    }
+}
+priv fn send(base:u64,endpoint:u64,token:u64) -> bool needs {Apple,objc.BlockRuntime} {
+    let dest=arg(Apple.cls(c"NSURL"),c"URLWithString:",endpoint)
+    if arg(msg(dest,c"scheme"),c"isEqualToString:",text(c"https"))&1==0 ||
+        msg(dest,c"host")==0 || msg(dest,c"user")!=0 || msg(dest,c"password")!=0 ||
+        msg(token,c"length")<32 || msg(token,c"length")>256 {return false}
+    let file=path(base,c"pending")
+    let fs=msg(Apple.cls(c"NSFileManager"),c"defaultManager")
+    if arg(fs,c"fileExistsAtPath:",file)&1==0 {return false}
+    let req=arg(Apple.cls(c"NSMutableURLRequest"),c"requestWithURL:",dest)
+    let _=arg(req,c"setHTTPMethod:",text(c"POST"))
+    let bearer=arg(text(c"Bearer "),c"stringByAppendingString:",token)
+    let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),bearer,text(c"Authorization"))
+    let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),text(c"application/octet-stream"),text(c"Content-Type"))
+    let cb=Apple.finished { _blob,response,error =>
+        let code=msg(response,c"statusCode")
+        if error==0 && code>=200 && code<300 && arg(msg(response,c"URL"),c"isEqual:",dest)&1==1 {
+            let _=Apple.pair(fs,sel(c"removeItemAtPath:error:"),file,0)
+        }
+    }
+    defer objc.once_block_release(move cb)
+    let task=Apple.upload(msg(Apple.cls(c"NSURLSession"),c"sharedSession"),sel(c"uploadTaskWithRequest:fromFile:completionHandler:"),req,url(file),cb)
+    if task==0 {return false}
+    let _=msg(task,c"resume")
+    true
+}
+
+@export("cue_submit")
+pub fn submit(base:std.ffi.CStr,endpoint:std.ffi.CStr,token:std.ffi.CStr) -> bool {
+    provide {Apple,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        send(text(base),text(endpoint),text(token))
+    }}
+}
+
+@export("cue_install")
+pub fn install(view:u64,directory:std.ffi.CStr,app:std.ffi.CStr,width:u32,height:u32,mic:bool) -> bool {
+    provide {Apple,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        if view==0 || width==0 || height==0 {return false}
+        let key=sel(c"cueframeTimer")
+        if Apple.get(view,key)!=0 {return false}
+        let hold=msg(Apple.cls(c"UILongPressGestureRecognizer"),c"new")
+        if hold==0 {return false}
+        let _=arg(hold,c"setNumberOfTouchesRequired:",3)
+        let _=arg(hold,c"setCancelsTouchesInView:",0)
+        let _=arg(view,c"addGestureRecognizer:",hold)
+        let root=text(directory)
+        let title=text(app)
+        let info=dictionary()
+        put(info,c"hold",hold)
+        put(info,c"root",root)
+        put(info,c"title",title)
+        let _=msg(hold,c"release")
+        let callback=Apple.tick { timer =>
+            let data=Apple.get(timer,sel(c"cueframeInfo"))
+            let gesture=get(data,c"hold")
+            if msg(gesture,c"view")==0 {let _=msg(timer,c"invalidate");return}
+            let value=msg(gesture,c"state")
+            if value==1 || value==2 {
+                if get(data,c"active")==0 {
+                    put(data,c"active",number(1.0))
+                    if status()==2 && get(state(),c"external")==0 {let _=stop()}
+                    else if status()==0 || status()>=4 {
+                        let name=msg(msg(Apple.cls(c"NSUUID"),c"UUID"),c"UUIDString")
+                        let base=arg(get(data,c"root"),c"stringByAppendingPathComponent:",name)
+                        let _=begin(base,get(data,c"title"),width.to_f64(),height.to_f64(),mic)
+                    }
+                }
+            } else {let _=arg(data,c"removeObjectForKey:",text(c"active"))}
+        }
+        defer objc.block_release(move callback)
+        let timer=Apple.timer(Apple.cls(c"NSTimer"),sel(c"scheduledTimerWithTimeInterval:repeats:block:"),0.05,true,callback)
+        Apple.keep(timer,sel(c"cueframeInfo"),info,769)
+        Apple.keep(view,key,timer,769)
+        timer!=0
+    }}
+}
+@export("cue_uninstall")
+pub fn uninstall(view:u64) {
+    provide {Apple} {
+        let key=sel(c"cueframeTimer")
+        let timer=Apple.get(view,key)
+        if timer==0 {return}
+        let gesture=get(Apple.get(timer,sel(c"cueframeInfo")),c"hold")
+        let _=arg(view,c"removeGestureRecognizer:",gesture)
+        let _=msg(timer,c"invalidate")
+        Apple.keep(view,key,0,769)
+    }
+}

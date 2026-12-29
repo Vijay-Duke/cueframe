@@ -2,8 +2,8 @@ Package {
     name: "apple"
     entry: "apple.main"
     ffi: Ffi {
-        symbols: ["_Block_copy", "_Block_release", "dispatch_*", "objc_getClass", "sel_registerName", "objc_msgSend", "CG*", "CF*", "AX*", "NS*", "kCF*", "kCG*", "CV*", "VT*", "Audio*", "RegisterEventHotKey", "UnregisterEventHotKey", "ReceiveNextEvent", "GetEventParameter", "ReleaseEvent", "GetApplicationEventTarget"]
-        macos: Link { frameworks: ["AppKit","CoreGraphics","Foundation","ApplicationServices","CoreFoundation","AVFoundation","CoreAudio","Carbon","Speech","ScreenCaptureKit"], libs:["objc"] }
+        symbols: ["_Block_copy", "_Block_release", "dispatch_*", "objc_getClass", "sel_registerName", "objc_msgSend", "CG*", "CF*", "AX*", "NS*", "kCF*", "kCG*", "CV*", "VT*", "CMIO*","Audio*", "RegisterEventHotKey", "UnregisterEventHotKey", "ReceiveNextEvent", "GetEventParameter", "ReleaseEvent", "GetApplicationEventTarget"]
+        macos: Link { frameworks: ["AppKit","CoreGraphics","Foundation","ApplicationServices","CoreFoundation","AVFoundation","CoreAudio","CoreMediaIO","QuartzCore","Carbon","Speech","ScreenCaptureKit"], libs:["objc"] }
     }
     deps: [Dep { name: "objc", source: .Blood, allow_ffi: true }]
 }

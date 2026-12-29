@@ -7,8 +7,16 @@ priv fn stroke_end(mut log:Log,mut line:Stroke,t:u64) {
     }
     line.pts.clear()
 }
-pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> bool needs {Cocoa,std.sys.Clock,std.sys.Fs} {
+pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f64) -> bool needs {Cocoa,System,std.sys.Clock,std.sys.Fs} {
     let limit = std.num.parse_u64(flag(args,"--ms")) ?? 5000
+    let hud=overlay(rect)
+    defer clear(hud)
+    let (device,level)=if args.contains("--duck") {dim()} else {(0u32,0.0f32)}
+    defer restore(device,level)
+    let labels=args.contains("--labels")
+    let scroll=System.counter(0,22)
+    let tick:u64=0
+    let windows:u64=0
     let start = std.sys.Clock.now()
     let line = Stroke {fw:rect.size.width.to_u64(),fh:rect.size.height.to_u64()}
     let last:u64 = 0
@@ -21,6 +29,8 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> boo
     let down = Event {t:0,kind:"click",x:0.0,y:0.0}
     let stop = flag(args,"--stop-file")
     loop {
+        let pool=msg(cls(c"NSAutoreleasePool"),c"new")
+        defer {let _=msg(pool,c"drain")}
         let now = (std.sys.Clock.now()-start)/1000000
         log.durationMs=now
         if Cocoa.key(0,53) { return false }
@@ -41,6 +51,22 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> boo
         if m && !mark { log.flags.push(now) }
         mark=m
         let p = pointer()
+        if now>=tick {
+            let seconds=now/1000%60
+            let part=if seconds<10 {"0$seconds"} else {"$seconds"}
+            set(hud.title,c"setStringValue:",ns("●   ${now/60000}:$part    ·    ⇧ Ink   M Flag"))
+            tick=now+500
+        }
+        if now>=windows && log.target.mode=="display" {
+            let snap=snapshot(rect,now,scale)
+            if log.windows.is_empty() || std.json.encode(snap.windows)!=std.json.encode(log.windows[log.windows.len()-1].windows) {log.windows.push(snap)}
+            windows=now+750
+        }
+        if Cocoa.down(0,0) && now>400 {
+            let action=hit(hud,p)
+            if action==1 {break}
+            if action==2 {return false}
+        }
         let x = (p.x-rect.origin.x)/rect.size.width
         let y = (p.y-rect.origin.y)/rect.size.height
         if x>=0.0 && x<=1.0 && y>=0.0 && y<=1.0 {
@@ -48,12 +74,19 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> boo
                 log.cursor.push([now.to_f64(),x,y])
                 sample=now+100
             }
+            let count=System.counter(0,22)
+            if scroll!=count {
+                log.events.push(Event {kind:"scroll",x:x,y:y,t:now})
+                scroll=count
+            }
             let held = Cocoa.down(0,0) || Cocoa.down(0,1)
-            if held && !mouse_down { down=Event {kind:"click",t:now,x:x,y:y} }
+            if held && !mouse_down { down=Event {kind:"click",t:now,x:x,y:y}
+                if labels {down.label=label_at(p)}
+            }
             if mouse_down && !held {
                 if shift {
                     pin+=1
-                    log.strokes.push(Stroke {t0:down.t,t1:now,fw:line.fw,fh:line.fh,pin:pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
+                    log.strokes.push(Stroke {t0:down.t,t1:now,fw:line.fw,fh:line.fh,pin:pin,on:down.label.clone(),pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
                     line.pts.clear()
                 } else {
                     if (x-down.x).abs()+(y-down.y).abs()>0.015 {
@@ -72,7 +105,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> boo
                 let a = (x*10000.0).to_i64()
                 let b = (y*10000.0).to_i64()
                 let n = line.pts.len()
-                if n==0 { line.t0=now }
+                if n==0 { line.t0=now;if labels {line.on=label_at(p)} }
                 if n==0 || (line.pts[n-3]-a).abs()+(line.pts[n-2]-b).abs()>12 {
                     if option && n>=6 { line.pts=line.pts.slice(0,3) }
                     line.pts.push(a)
@@ -85,6 +118,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> boo
             last=now
             std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return false
         }
+        show_line(hud,line)
         pause(12.0)
     }
     stroke_end(mut log,mut line,log.durationMs)

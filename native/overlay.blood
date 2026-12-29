@@ -1,0 +1,80 @@
+namespace apple
+
+@derive(Copy)
+pub struct Overlay {
+    border:u64
+    panel:u64
+    title:u64
+    ink:u64
+    screen:objc.CgRect
+    bar:objc.CgRect
+}
+priv fn floating(rect:objc.CgRect,transparent:bool) -> u64 needs {Cocoa} {
+    let panel=Cocoa.window(msg(cls(c"NSPanel"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),flip(rect),128,2,false)
+    set(panel,c"setLevel:",1001)
+    set(panel,c"setOpaque:",0)
+    set(panel,c"setSharingType:",0)
+    set(panel,c"setHasShadow:",0)
+    set(panel,c"setCollectionBehavior:",257)
+    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"clearColor"))
+    set(panel,c"setIgnoresMouseEvents:",if transparent {1} else {0})
+    set(msg(panel,c"contentView"),c"setWantsLayer:",1)
+    let _=msg(panel,c"orderFrontRegardless")
+    panel
+}
+pub fn overlay(r:objc.CgRect) -> Overlay needs {Cocoa} {
+    let bar=objc.CgRect.new(r.origin.x+(r.size.width-314.0)/2.0,r.origin.y+12.0,314.0,38.0)
+    let window=floating(r,true)
+    let panel=floating(bar,false)
+    let layer=msg(msg(window,c"contentView"),c"layer")
+    let red=msg(msg(cls(c"NSColor"),c"systemRedColor"),c"CGColor")
+    set(layer,c"setBorderColor:",red)
+    let _=Cocoa.real(layer,sel(c"setBorderWidth:"),3.0)
+    let ink=msg(cls(c"CAShapeLayer"),c"layer")
+    set(ink,c"setStrokeColor:",red)
+    set(ink,c"setFillColor:",0)
+    let _=Cocoa.real(ink,sel(c"setLineWidth:"),4.0)
+    set(layer,c"addSublayer:",ink)
+    let view=msg(panel,c"contentView")
+    let bg=msg(view,c"layer")
+    set(bg,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"blackColor"),c"CGColor"))
+    let _=Cocoa.real(bg,sel(c"setCornerRadius:"),19.0)
+    let title=arg(cls(c"NSTextField"),c"labelWithString:",ns("●   Cueframe"))
+    set(title,c"setTextColor:",msg(cls(c"NSColor"),c"systemMintColor"))
+    let _=Cocoa.bounds(title,sel(c"setFrame:"),objc.CgRect.new(14.0,7.0,160.0,21.0))
+    set(view,c"addSubview:",title)
+    for i in 0..2 {
+        let label=arg(cls(c"NSTextField"),c"labelWithString:",ns(if i==0 {"Finish"} else {"Cancel"}))
+        set(label,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
+        let _=Cocoa.bounds(label,sel(c"setFrame:"),objc.CgRect.new(177.0+i.to_f64()*66.0,7.0,60.0,21.0))
+        set(view,c"addSubview:",label)
+    }
+    Overlay {border:window,panel:panel,title:title,ink:ink,screen:r,bar:bar}
+}
+pub fn clear(hud:Overlay) needs {Cocoa} {
+    set(hud.panel,c"orderOut:",0)
+    set(hud.border,c"orderOut:",0)
+}
+pub fn show_line(hud:Overlay,line:Stroke) needs {Cocoa,System} {
+    if line.pts.len()<3 {set(hud.ink,c"setPath:",0);return}
+    let path=msg(cls(c"NSBezierPath"),c"bezierPath")
+    let r=hud.screen
+    for i in 0..line.pts.len()/3 {
+        let p=objc.CgPoint {x:line.pts[i*3].to_f64()*r.size.width/10000.0,y:(1.0-line.pts[i*3+1].to_f64()/10000.0)*r.size.height}
+        System.point(path,sel(if i==0 {c"moveToPoint:"} else {c"lineToPoint:"}),p)
+    }
+    set(hud.ink,c"setPath:",msg(path,c"CGPath"))
+}
+pub fn hit(h:Overlay,p:objc.CgPoint) -> u8 {
+    let x=p.x-h.bar.origin.x
+    let y=p.y-h.bar.origin.y
+    if x<165.0 || x>=314.0 || y<0.0 || y>=38.0 {return 0}
+    if x<231.0 {1} else {2}
+}
+test "recording bar hit regions are disjoint" {
+    let r=objc.CgRect.new(10.0,10.0,314.0,38.0)
+    let hud=Overlay {border:0,panel:0,title:0,ink:0,screen:r,bar:r}
+    assert hit(hud,objc.CgPoint {x:191.0,y:30.0})==1
+    assert hit(hud,objc.CgPoint {x:255.0,y:30.0})==2
+    assert hit(hud,objc.CgPoint {x:255.0,y:50.0})==0
+}

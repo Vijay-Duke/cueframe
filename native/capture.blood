@@ -38,6 +38,8 @@ pub struct Log {
     cursor:Vec<Vec<f64>> = []
     events:Vec<Event> = []
     flags:Vec<u64> = []
+    windows:Vec<Snapshot> = []
+    source:str = ""
 }
 pub fn flag(args:Vec<str>,name:str) -> str {
     for i in 0..args.len() { if args[i]==name { return args.get_cloned(i+1) ?? "" } }
@@ -99,7 +101,11 @@ pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
     objc.CgRect.new(r.origin.x,main.size.height-r.origin.y-r.size.height,r.size.width,r.size.height)
 }
 
-pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+    let phone=args.contains("--iphone")
+    let (session,phone_id)=if phone { mirror(flag(args,"--device")) } else {(0u64,0u64)}
+    if phone && phone_id==0 {std.sys.Stdio.eprintln("No matching unlocked iOS device");return 2}
+    defer { if session!=0 {let _=msg(session,c"stopRunning")} }
     let share = content()
     if share==0 { return 2 }
     let config = msg(cls(c"SCStreamConfiguration"),c"new")
@@ -107,10 +113,10 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sy
     let root = args[1]
     let log = Log {}
     let rect = objc.CgRect.zero()
-    let win = args.contains("--window")
+    let win = phone || args.contains("--window")
     if win {
         let windows = msg(share,c"windows")
-        let target = if flag(args,"--window").is_empty() || flag(args,"--window")=="pick" { select_window(windows) } else { std.num.parse_u64(flag(args,"--window")) ?? 0 }
+        let target = if phone {phone_id} else if flag(args,"--window").is_empty() || flag(args,"--window")=="pick" { select_window(windows) } else { std.num.parse_u64(flag(args,"--window")) ?? 0 }
         if target==0 { return 3 }
         for i in 0..msg(windows,c"count") {
             let w = at(windows,i)
@@ -118,6 +124,7 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sy
             rect=Cocoa.frame(w,sel(c"frame"))
             log.target.app=string(msg(msg(w,c"owningApplication"),c"applicationName"))
             log.target.mode="window"
+            if phone { log.target.mode="device";log.target.app="iPhone";log.source="iphone" }
             filter=arg(filter,c"initWithDesktopIndependentWindow:",w)
             set(config,c"setIgnoreShadowsSingleWindow:",1)
             break
@@ -140,8 +147,21 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sy
                 if msg(app,c"processID")==std.sys.Process.pid().to_u64() || name=="Cueframe" { set(exclude,c"addObject:",app) }
             }
             filter=Cocoa.three(filter,sel(c"initWithDisplay:excludingApplications:exceptingWindows:"),screen,exclude,msg(cls(c"NSArray"),c"array"))
-            if args.contains("--area") {
-                rect=pick_area(frame)
+            if args.contains("--area") || args.contains("--recent") {
+                let dir=std.path.parent(root) ?? return 3
+                let path=std.path.join(dir,".cueframe-area-${log.target.displayId}.json")
+                if args.contains("--recent") {
+                    let raw=std.sys.Fs.read_text(path) ?? return 3
+                    let values=std.json.decode<Vec<f64>>(raw) ?? return 3
+                    if values.len()!=4 || values[0]<0.0 || values[1]<0.0 || values[2]<20.0 || values[3]<20.0 ||
+                        values[0]+values[2]>frame.size.width || values[1]+values[3]>frame.size.height { return 3 }
+                    rect=objc.CgRect.new(frame.origin.x+values[0],frame.origin.y+values[1],values[2],values[3])
+                } else {
+                    rect=pick_area(frame)
+                    if rect.size.width<20.0 {return 11}
+                    let values:Vec<f64> = [rect.origin.x-frame.origin.x,rect.origin.y-frame.origin.y,rect.size.width,rect.size.height]
+                    std.sys.Fs.write_atomic(path,std.json.encode(values)) ?? return 3
+                }
                 log.target.mode="region"
                 let src = objc.CgRect.new(rect.origin.x-frame.origin.x,rect.origin.y-frame.origin.y,rect.size.width,rect.size.height)
                 let _ = Cocoa.bounds(config,sel(c"setSourceRect:"),src)
@@ -173,7 +193,7 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sy
     if Cocoa.pair(stream,sel(c"addRecordingOutput:error:"),output,0)&1==0 { return 7 }
     std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 8
     if !control(stream,true) { return 9 }
-    let success = monitor(mut log,rect,args,checkpoint)
+    let success = monitor(mut log,rect,args,checkpoint,scale)
     if !control(stream,false) { return 10 }
     pause(200.0)
     if !success { return 11 }
