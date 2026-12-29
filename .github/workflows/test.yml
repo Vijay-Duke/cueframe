@@ -73,6 +73,18 @@ jobs:
           choco install ffmpeg -y --no-progress
           .\cueframe-core.exe record sample.scrawl --source test --duration 3
           .\cueframe-core.exe verify sample.scrawl
+      - name: Exercise disposable runner display and recording overlay
+        shell: pwsh
+        run: |
+          .\cueframe-win.exe overlay-check
+          if ($LASTEXITCODE -ne 0) { throw "Overlay unavailable ($LASTEXITCODE)" }
+          .\cueframe-core.exe screenshot --out still.scrawl
+          if ($LASTEXITCODE -ne 0) { throw "Screen grab failed" }
+          .\cueframe-core.exe verify still.scrawl
+          if ($LASTEXITCODE -ne 0) { throw "Invalid screenshot" }
+          .\cueframe-core.exe record --duration 3 --silent --out desktop.scrawl
+          if ($LASTEXITCODE -ne 0) { throw "Recording failed" }
+          .\cueframe-core.exe verify desktop.scrawl
       - uses: actions/upload-artifact@v4
         with:
           name: cueframe-core-Windows

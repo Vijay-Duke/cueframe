@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-dest="$PWD/build/Cueframe-0.2.0-linux-x64.AppImage"
+dest="$PWD/build/Cueframe-0.2.1-linux-x64.AppImage"
 mkdir "$stage/AppDir"
 curl -fLsS --retry 3 -H "Accept: application/octet-stream" \
   "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641" -o "$stage/runtime"

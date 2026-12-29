@@ -41,22 +41,37 @@ priv fn finish(mut log:Log,mut s:Stroke,t:u64) {
     if s.pts.len()>=6 {s.t1=t;log.strokes.push(s.clone())}
     s.pts.clear()
 }
-priv fn record(args:Vec<str>) -> u8 needs {Desktop,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+priv fn record(args:Vec<str>) -> u8 needs {Graphics,Desktop,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let _=Desktop.scale()
-    let width=Desktop.metric(0)
-    let height=Desktop.metric(1)
+    let mode=args.get_cloned(4) ?? "display"
+    let still=args.contains("--still")
     let seconds=std.num.parse_u64(args[1]) ?? return 1
-    if seconds<2 || seconds>7200 || width<2 || height<2 {return 1}
+    if seconds<2 || seconds>7200 {return 1}
+    let rect=pick(Desktop.metric(0),Desktop.metric(1),mode)
+    let width=rect.right-rect.left
+    let height=rect.bottom-rect.top
+    if width<20 || height<20 {return 11}
     let cmd=std.sys.command("ffmpeg")
     cmd.cwd=args[0].clone()
-    cmd.args=["-hide_banner","-loglevel","error","-n","-f","gdigrab","-framerate","24","-video_size","${width}x${height}","-i","desktop"]
+    cmd.args=["-hide_banner","-loglevel","error","-n","-f","gdigrab","-framerate","24","-offset_x","${rect.left}","-offset_y","${rect.top}","-video_size","${width}x${height}","-i","desktop"]
+    let checkpoint=std.path.join(args[0],"unfinished.json")
+    let log=Log {target:Target {mode:mode.clone()}}
+    if still {
+        log.durationMs=1
+        std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 2
+        for item in ["-frames:v","1","still.png"] {cmd.args.push(item.clone())}
+        let result=std.sys.Process.run_status(cmd) ?? return 3
+        return if result.status==(.Code {code:0}) {0} else {5}
+    }
     if args.len()>3 && !args[3].is_empty() {
         for option in ["-f","dshow","-i","audio=${args[3]}","-c:a","aac"] {cmd.args.push(option.clone())}
     }
     for option in ["-t","$seconds","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2","-pix_fmt","yuv420p","-c:v","libx264","-preset","veryfast","recording.mp4"] {cmd.args.push(option.clone())}
     let stop=args[2]
-    let checkpoint=std.path.join(args[0],"unfinished.json")
-    let log=Log {}
+    let hwnd=surface(rect,false)
+    if hwnd==0 {return 7}
+    defer {let _=Graphics.destroy(hwnd)}
+    let redraw:u64=0
     std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 2
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Pipe,stdout:.Null,stderr:.Inherit,own_group:true,reset_sigpipe:true}) ?? return 3
     let start=std.sys.Clock.now()
@@ -87,13 +102,24 @@ priv fn record(args:Vec<str>) -> u8 needs {Desktop,std.sys.Fs,std.sys.Process,st
             else {let _=log.strokes.pop() ?? Stroke {}}
         }
         undo=z
-        if Desktop.cursor(mut p)!=0 && p.x>=0 && p.y>=0 && p.x<width && p.y<height {
+        if t>=redraw {
+            let message="  Cueframe   ${t/1000}s    |    Shift draws    |    F8 finishes    |    Esc cancels  "
+            let n=log.strokes.len()
+            let active=if line.pts.is_empty() && n>0 && t-log.strokes[n-1].t1<600 {log.strokes[n-1].clone()} else {line.clone()}
+            render(hwnd,width,height,active,message,Rect {right:width,bottom:height})
+            redraw=t+33
+        }
+        if t>400 && Desktop.held(119)<0 {break}
+        let valid=Desktop.cursor(mut p)!=0
+        p.x-=rect.left
+        p.y-=rect.top
+        if valid && p.x>=0 && p.y>=0 && p.x<width && p.y<height {
             let x=p.x.to_f64()/width.to_f64()
             let y=p.y.to_f64()/height.to_f64()
             if t>=next {log.cursor.push([t.to_f64(),x,y]);next=t+100}
             if t>=save {
                 let r=Rect {}
-                if Desktop.bounds(Desktop.foreground(),mut r)!=0 {
+                if mode=="display" && Desktop.bounds(Desktop.foreground(),mut r)!=0 {
                     let bounds:Vec<i64> = [r.left.to_i64(),r.top.to_i64(),(r.right-r.left).to_i64(),(r.bottom-r.top).to_i64()]
                     log.windows.push(Snapshot {t:t,windows:[Surface {bounds:bounds}]})
                 }
@@ -144,8 +170,16 @@ priv fn record(args:Vec<str>) -> u8 needs {Desktop,std.sys.Fs,std.sys.Process,st
     0
 }
 pub fn main() -> u8 {
-    provide {std.sys.Host,Desktop} {
+    provide {std.sys.Host,Desktop,Graphics} {
         let args=std.os.args()
+        if args==["paste"] {return paste()}
+        if args==["overlay-check"] {
+            let r=Rect {right:380,bottom:240}
+            let hwnd=surface(r,false)
+            if hwnd==0 {return 7}
+            render(hwnd,380,240,Stroke {pts:[0,0,0,5000,5000,15]},"Cueframe",r)
+            return if Graphics.destroy(hwnd)!=0 {0} else {8}
+        }
         if args.len()<3 {return 64}
         record(args)
     }

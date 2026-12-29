@@ -2,7 +2,7 @@ Package {
     name: "windows"
     entry: "windows.main"
     ffi: Ffi {
-        symbols: ["GetCursorPos","GetAsyncKeyState","GetSystemMetrics","GetForegroundWindow","GetWindowRect","GetWindowTextA","SetProcessDPIAware"]
-        windows: Link {libs:["user32"]}
+        symbols: ["CreateWindowExA","ShowWindow","SetWindowDisplayAffinity","SetLayeredWindowAttributes","DestroyWindow","PeekMessageA","DispatchMessageA","GetDC","ReleaseDC","GetStockObject","FillRect","CreatePen","SelectObject","DeleteObject","Rectangle","MoveToEx","LineTo","Ellipse","TextOutA","SetTextColor","SetBkColor","WindowFromPoint","GetAncestor","keybd_event","GetCursorPos","GetAsyncKeyState","GetSystemMetrics","GetForegroundWindow","GetWindowRect","GetWindowTextA","SetProcessDPIAware"]
+        windows: Link {libs:["user32","gdi32"]}
     }
 }

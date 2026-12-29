@@ -45,7 +45,7 @@ pub fn flag(args:Vec<str>,name:str) -> str {
     for i in 0..args.len() { if args[i]==name { return args.get_cloned(i+1) ?? "" } }
     ""
 }
-priv fn select_window(list:u64) -> u64 needs {Cocoa} {
+pub fn select_window(list:u64) -> u64 needs {Cocoa} {
     let app = msg(cls(c"NSApplication"),c"sharedApplication")
     set(app,c"activateIgnoringOtherApps:",1)
     let alert = msg(cls(c"NSAlert"),c"new")
@@ -68,7 +68,7 @@ priv fn select_window(list:u64) -> u64 needs {Cocoa} {
     if msg(alert,c"runModal")!=1000 { return 0 }
     ids.get(msg(picker,c"indexOfSelectedItem")) ?? 0
 }
-priv fn intersect(p:objc.CgPoint,r:objc.CgRect) -> bool {
+pub fn intersect(p:objc.CgPoint,r:objc.CgRect) -> bool {
     p.x>=r.origin.x && p.y>=r.origin.y && p.x<r.origin.x+r.size.width && p.y<r.origin.y+r.size.height
 }
 priv fn pick_area(rect:objc.CgRect) -> objc.CgRect needs {Cocoa} {
@@ -116,8 +116,8 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Tray,Services,Permissions,Syste
     let win = phone || args.contains("--window")
     if win {
         let windows = msg(share,c"windows")
-        let target = if phone {phone_id} else if flag(args,"--window").is_empty() || flag(args,"--window")=="pick" { select_window(windows) } else { std.num.parse_u64(flag(args,"--window")) ?? 0 }
-        if target==0 { return 3 }
+        let target = if phone {phone_id} else if flag(args,"--window")=="list" {select_window(windows)} else if flag(args,"--window").is_empty() || flag(args,"--window")=="pick" { pick_window(windows) } else { std.num.parse_u64(flag(args,"--window")) ?? 0 }
+        if target==0 { return 11 }
         for i in 0..msg(windows,c"count") {
             let w = at(windows,i)
             if msg(w,c"windowID")!=target { continue }
@@ -144,7 +144,9 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Tray,Services,Permissions,Syste
             for j in 0..msg(apps,c"count") {
                 let app = at(apps,j)
                 let name = string(msg(app,c"applicationName"))
-                if msg(app,c"processID")==std.sys.Process.pid().to_u64() || name=="Cueframe" { set(exclude,c"addObject:",app) }
+                let bundle=string(msg(app,c"bundleIdentifier"))
+                if msg(app,c"processID")==std.sys.Process.pid().to_u64() || name=="Cueframe" || name=="cueframe-viewer" ||
+                    bundle=="com.apple.SecurityAgent" || bundle=="com.apple.UserNotificationCenter" || bundle=="com.apple.CoreServicesUIAgent" || bundle=="com.apple.notificationcenterui" { set(exclude,c"addObject:",app) }
             }
             filter=Cocoa.three(filter,sel(c"initWithDisplay:excludingApplications:exceptingWindows:"),screen,exclude,msg(cls(c"NSArray"),c"array"))
             if args.contains("--area") || args.contains("--recent") {

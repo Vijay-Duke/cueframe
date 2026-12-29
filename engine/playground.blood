@@ -1,0 +1,66 @@
+namespace cueframe
+
+// Keep coordinates in Blood and the preview local. Only numbers and generated
+// filenames reach the browser, never a title, transcript, or user-supplied URL.
+pub fn playground(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Clock,std.sys.Process} {
+    let c=json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Invalid manifest")
+    let folder=std.path.join(root,"frames-full")
+    if c.target.mode!="display" || !directory(folder) || c.keyframes.is_empty() || c.keyframes.len()>12 {
+        return bad("Select a screen recording with full frames")
+    }
+    let margin=std.num.parse_f64(flag(args,"--margin") ?? "0.16") ?? return bad("Invalid margin")
+    if !(margin>=0.0 && margin<=0.5) {return bad("Invalid margin")}
+    let page=r#"<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Crop preview · Cueframe</title>
+<style>
+:root{font:16px/1.55 system-ui;color-scheme:dark;background:#15161a;color:#eeeef4;accent-color:#83efd3}
+body{margin:auto;max-width:1190px;padding:3vw}header{position:sticky;top:0;background:#15161afc;z-index:1;padding:12px 0}
+h1{font-size:30px;line-height:1;margin:0 0 16px;letter-spacing:-.04em}
+nav,label{display:flex;flex-wrap:wrap;align-items:center;gap:14px}input{min-width:180px}button{cursor:pointer;font:inherit;background:#83efd3;color:#122521;border:none;border-radius:8px;padding:6px 14px}
+output,b{color:#83efd3}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:28px}
+figure{margin:0}section{position:relative;overflow:hidden;border-radius:10px}img{width:100%;height:auto;display:block}
+i{position:absolute;box-shadow:0 0 0 200vw #080910ad;outline:2px solid #83efd3;outline-offset:-2px}figcaption{padding-top:6px}
+</style><header><h1>Crop preview</h1>
+<nav><label>Margin <input type="range" id="amount" min="0" max="50" step="1" value=""#
+    page.push("${(margin*100.0+0.5).to_u64()}")
+    page.push(r#""><output id="value"></output></label><button id="copy">Copy JSON</button><code id="settings"></code></nav>
+<p>Dimmed areas will be cropped. Small windows keep their edges. Full frames are visible here, including any areas you covered in review.</p></header><main>"#)
+    let req=Request {op:"build",capture:c.clone()}
+    for i in 0..c.keyframes.len() {
+        let f=c.keyframes[i]
+        let name="frame-${two(i+1)}.png"
+        if f.file!="frames/$name" || !file(std.path.join(folder,name)) {return bad("Missing or invalid full frame")}
+        let boxes:Vec<Vec<f64>> = []
+        for n in 0..51 {
+            req.margin=n.to_f64()/100.0
+            boxes.push(focus(req,c.keyframes,c.marks,i))
+        }
+        page.push("<figure><section><img alt=\"Moment ${i+1}\" src=\"frames-full/$name\"><i data-boxes='${std.json.encode(boxes)}'></i></section><figcaption><b>${two(i+1)}</b> · ${clock(f.t)}</figcaption></figure>")
+    }
+    page.push(r#"</main><script>
+const slider=document.querySelector('#amount'),copy=document.querySelector('#copy'),settings=document.querySelector('#settings');
+const areas=Array.from(document.querySelectorAll('i'),el=>[el,JSON.parse(el.dataset.boxes)]);
+function update(){
+ const n=Number(slider.value);
+ document.querySelector('#value').textContent=n+'%';
+ settings.textContent=JSON.stringify({margin:n/100});
+ copy.textContent='Copy JSON';
+ for(const [el,boxes] of areas){
+  const [x,y,r,b]=boxes[n];
+  Object.assign(el.style,{left:x*100+'%',top:y*100+'%',width:(r-x)*100+'%',height:(b-y)*100+'%'});
+ }
+}
+slider.oninput=update;update();
+copy.onclick=async()=>{try{await navigator.clipboard.writeText(settings.textContent);copy.textContent='Copied'}catch{
+ const selection=window.getSelection();selection.selectAllChildren(settings);copy.textContent='Press ⌘C or Ctrl+C';
+}};
+</script></html>"#)
+    let path=std.path.join(root,"crop-${unique()}.html")
+    if exists(path) || !save(path,page) {return bad("Unable to write local preview")}
+    if args.contains("--no-open") {return done(path)}
+    let opener=if std.os.target_os()==1 {"/usr/bin/open"} else if std.os.target_os()==2 {"explorer.exe"} else {"xdg-open"}
+    if !launch(opener,[fullpath(path)],"","") {return done(path)}
+    done("Opened crop preview")
+}

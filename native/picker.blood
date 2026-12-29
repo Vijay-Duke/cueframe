@@ -1,0 +1,108 @@
+namespace apple
+
+@derive(Copy)
+priv struct Choice {id:u64,rect:objc.CgRect}
+
+priv fn under(choices:Vec<Choice>,p:objc.CgPoint) -> u64 {
+    for item in choices { if intersect(p,item.rect) {return item.id} }
+    0
+}
+
+// CGWindowList is front to back. Join its current visible IDs to the
+// shareable windows so the highlight and the eventual stream agree.
+pub fn pick_window(windows:u64) -> u64 needs {Cocoa,System} {
+    let list=System.windows(17,0)
+    if list==0 {return select_window(windows)}
+    defer Cocoa.release(list)
+    let choices:Vec<Choice> = []
+    for i in 0..msg(list,c"count") {
+        let id=msg(arg(at(list,i),c"objectForKey:",ns("kCGWindowNumber")),c"integerValue")
+        for j in 0..msg(windows,c"count") {
+            let win=at(windows,j)
+            if msg(win,c"windowID")!=id || msg(win,c"windowLayer")!=0 {continue}
+            let rect=Cocoa.frame(win,sel(c"frame"))
+            let app=string(msg(msg(win,c"owningApplication"),c"applicationName"))
+            if rect.size.width>=50.0 && rect.size.height>=50.0 && app!="Cueframe" && app!="cueframe-viewer" {
+                choices.push(Choice {id:id,rect:rect})
+            }
+            break
+        }
+    }
+    if choices.is_empty() {return select_window(windows)}
+    let screens=msg(cls(c"NSScreen"),c"screens")
+    let shields:Vec<u64> = []
+    for i in 0..msg(screens,c"count") {
+        let frame=flip(Cocoa.frame(at(screens,i),sel(c"frame")))
+        let panel=floating(frame,false)
+        set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
+        let _=Cocoa.real(panel,sel(c"setAlphaValue:"),0.20)
+        shields.push(panel)
+    }
+    defer {dismiss(shields)}
+    let highlight=floating(choices[0].rect,true)
+    defer set(highlight,c"orderOut:",0)
+    let layer=msg(msg(highlight,c"contentView"),c"layer")
+    set(layer,c"setBorderColor:",msg(msg(cls(c"NSColor"),c"systemMintColor"),c"CGColor"))
+    let _=Cocoa.real(layer,sel(c"setBorderWidth:"),4.0)
+    let tip=floating(objc.CgRect.new(0.0,0.0,334.0,36.0),true)
+    defer set(tip,c"orderOut:",0)
+    let view=msg(tip,c"contentView")
+    set(msg(view,c"layer"),c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"blackColor"),c"CGColor"))
+    let _=Cocoa.real(msg(view,c"layer"),sel(c"setCornerRadius:"),16.0)
+    let label=arg(cls(c"NSTextField"),c"labelWithString:",ns("Click a window    ·    L  List    ·    Esc  Cancel"))
+    set(label,c"setAlignment:",1)
+    set(label,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
+    let _=Cocoa.bounds(label,sel(c"setFrame:"),objc.CgRect.new(0.0,8.0,334.0,20.0))
+    set(view,c"addSubview:",label)
+    let ready=false
+    let last:u64=0
+    set(highlight,c"orderOut:",0)
+    loop {
+        let pool=msg(cls(c"NSAutoreleasePool"),c"new")
+        defer {let _=msg(pool,c"drain")}
+        if Cocoa.key(0,53) || locked() {return 0}
+        if Cocoa.key(0,37) {
+            dismiss(shields)
+            set(tip,c"orderOut:",0)
+            set(highlight,c"orderOut:",0)
+            return select_window(windows)
+        }
+        let p=pointer()
+        let id=under(choices,p)
+        if last!=id {
+            set(highlight,c"orderOut:",0)
+            for item in choices {
+                if item.id==id {
+                    Cocoa.position(highlight,sel(c"setFrame:display:"),flip(item.rect),true)
+                    let _=msg(highlight,c"orderFrontRegardless")
+                }
+            }
+            last=id
+        }
+        for i in 0..msg(screens,c"count") {
+            let frame=flip(Cocoa.frame(at(screens,i),sel(c"frame")))
+            if intersect(p,frame) {
+                let bar=objc.CgRect.new(frame.origin.x+(frame.size.width-334.0)/2.0,frame.origin.y+48.0,334.0,36.0)
+                Cocoa.position(tip,sel(c"setFrame:display:"),flip(bar),true)
+            }
+        }
+        if !Cocoa.down(0,0) {ready=true}
+        else if ready && id!=0 {
+            while Cocoa.down(0,0) {pause(10.0)}
+            return id
+        }
+        pause(18.0)
+    }
+}
+
+test "click picks the front overlapping window across display origins" {
+    let choices:Vec<Choice> = [Choice {id:42,rect:objc.CgRect.new(-100.0,10.0,200.0,100.0)},
+        Choice {id:83,rect:objc.CgRect.new(0.0,0.0,300.0,200.0)}]
+    assert under(choices,objc.CgPoint {x:25.0,y:60.0})==42
+    assert under(choices,objc.CgPoint {x:-80.0,y:60.0})==42
+    assert under(choices,objc.CgPoint {x:100.0,y:60.0})==83
+    assert under(choices,objc.CgPoint {x:300.0,y:0.0})==0
+}
+priv fn dismiss(shields:Vec<u64>) needs {Cocoa} {
+    for panel in shields {set(panel,c"orderOut:",0)}
+}

@@ -335,6 +335,18 @@ class Integration(unittest.TestCase):
         cue("autocrop",original,"--out",dest)
         self.assertEqual(png(dest/"frames-full/frame-01.png"),(1280,800))
         self.assertEqual(png(dest/"frames/frame-01.png"),(640,400))
+        preview = Path(cue("autocrop",dest,"--serve","--no-open","--margin","0.22"))
+        html = preview.read_text()
+        self.assertIn('value="22"', html)
+        self.assertNotIn("http:", html)
+        self.assertNotIn(str(dest), html)
+        self.assertIn("frames-full/frame-01.png", html)
+        coords=[json.loads(data) for data in re.findall("data-boxes='([^']+)'", html)]
+        self.assertEqual(len(coords), len(manifest(dest)["keyframes"]))
+        for boxes,frame in zip(coords,manifest(dest)["keyframes"]):
+            self.assertEqual(len(boxes),51)
+            self.assertEqual(boxes[16], frame["crop"])
+        cue("autocrop",dest,"--serve","--no-open","--margin","0.9",ok=False)
         if SC.exists(): run(SC,"inspect",dest,"--marks")
         full = self.d/"full.scrawl"
         cue("autocrop",original,"--full","--out",full)

@@ -9,7 +9,7 @@ pub struct Overlay {
     screen:objc.CgRect
     bar:objc.CgRect
 }
-priv fn floating(rect:objc.CgRect,transparent:bool) -> u64 needs {Cocoa} {
+pub fn floating(rect:objc.CgRect,transparent:bool) -> u64 needs {Cocoa} {
     let panel=Cocoa.window(msg(cls(c"NSPanel"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),flip(rect),128,2,false)
     set(panel,c"setLevel:",1001)
     set(panel,c"setOpaque:",0)
@@ -106,4 +106,37 @@ test "switcher does not accept clicks outside the bar" {
     assert selected(bar,objc.CgPoint {x:180.0,y:48.0})=="--screen"
     assert selected(bar,objc.CgPoint {x:180.0,y:46.0})==""
     assert selected(bar,objc.CgPoint {x:335.0,y:70.0})==""
+}
+
+// The saved marks remain in the timeline. Only the live overlay fades.
+pub fn visibility(elapsed:u64) -> f64 {
+    if elapsed<=200 {return 1.0}
+    if elapsed>=800 {return 0.0}
+    (800-elapsed).to_f64()/600.0
+}
+pub fn pin_label(hud:Overlay) -> u64 needs {Cocoa} {
+    let badge=arg(cls(c"NSTextField"),c"labelWithString:",ns(""))
+    set(badge,c"setAlignment:",1)
+    set(badge,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
+    set(badge,c"setWantsLayer:",1)
+    let layer=msg(badge,c"layer")
+    set(layer,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"systemRedColor"),c"CGColor"))
+    let _=Cocoa.real(layer,sel(c"setCornerRadius:"),12.0)
+    set(badge,c"setHidden:",1)
+    set(msg(hud.border,c"contentView"),c"addSubview:",badge)
+    badge
+}
+pub fn pulse(badge:u64,hud:Overlay,stroke:Stroke,now:u64) needs {Cocoa} {
+    let elapsed=now-stroke.t1
+    let d=24.0+12.0*visibility(elapsed+400)
+    let x=stroke.pts[0].to_f64()*hud.screen.size.width/10000.0
+    let y=(1.0-stroke.pts[1].to_f64()/10000.0)*hud.screen.size.height
+    set(badge,c"setStringValue:",ns("${stroke.pin}"))
+    let _=Cocoa.bounds(badge,sel(c"setFrame:"),objc.CgRect.new(x-d/2.0,y-12.0,d,24.0))
+    let _=Cocoa.real(badge,sel(c"setAlphaValue:"),visibility(elapsed))
+    set(badge,c"setHidden:",0)
+}
+test "feedback holds then fades and never underflows" {
+    assert visibility(0)==1.0 && visibility(200)==1.0
+    assert visibility(500)==0.5 && visibility(800)==0.0 && visibility(90000)==0.0
 }

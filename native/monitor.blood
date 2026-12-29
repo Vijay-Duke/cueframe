@@ -11,6 +11,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
     let limit = std.num.parse_u64(flag(args,"--ms")) ?? 5000
     let hud=overlay(rect)
     defer clear(hud)
+    let badge=pin_label(hud)
     let targets=if args.contains("--switch") {switcher(hud.bar)} else {0}
     defer set(targets,c"orderOut:",0)
     let showing=targets!=0
@@ -129,7 +130,22 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
             last=now
             std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return false
         }
-        show_line(hud,line)
+        let n=log.strokes.len()
+        let recent=n>0 && now-log.strokes[n-1].t1<800
+        if recent && log.strokes[n-1].pin>0 {
+            pulse(badge,hud,log.strokes[n-1],now)
+        } else {set(badge,c"setHidden:",1)}
+        let _=msg(cls(c"CATransaction"),c"begin")
+        set(cls(c"CATransaction"),c"setDisableActions:",1)
+        if line.pts.len()>=6 {
+            Cocoa.opacity(hud.ink,sel(c"setOpacity:"),1.0)
+            show_line(hud,line)
+        } else if recent && log.strokes[n-1].pin==0 {
+            let previous_mark=log.strokes[n-1]
+            Cocoa.opacity(hud.ink,sel(c"setOpacity:"),visibility(now-previous_mark.t1).to_f32())
+            show_line(hud,previous_mark)
+        } else {set(hud.ink,c"setPath:",0)}
+        let _=msg(cls(c"CATransaction"),c"commit")
         pause(12.0)
     }
     stroke_end(mut log,mut line,log.durationMs)

@@ -13,6 +13,7 @@ extern service Cocoa {
     fn text(id:u64,selector:u64,value:std.ffi.CStr) -> u64 = "objc_msgSend"
     fn utf8(id:u64,selector:u64) -> std.ffi.CStr = "objc_msgSend"
     fn real(id:u64,selector:u64,value:f64) -> u64 = "objc_msgSend"
+    fn opacity(id:u64,selector:u64,value:f32) = "objc_msgSend"
     fn double(id:u64,selector:u64) -> f64 = "objc_msgSend"
     fn frame(id:u64,selector:u64) -> objc.CgRect = "objc_msgSend"
     fn bounds(id:u64,selector:u64,move r:objc.CgRect) -> u64 = "objc_msgSend"

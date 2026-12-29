@@ -10,6 +10,7 @@ pub enum Action {
     Copy
     Job {name:str}
     Query {value:str}
+    Device {value:str}
     Title {value:str}
     Key {value:str,record:bool}
     One
@@ -54,6 +55,7 @@ pub struct Review {
     target_override:u64 = 9
     busy:bool = false
     mac:bool = true
+    win:bool = false
 }
 
 priv fn color(value: u32) -> ui.Color {
@@ -121,9 +123,9 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
         v.row("header",ui.Box { gap: 20.0, align: .Center }) { mut v =>
             v.label_styled("CUEFRAME",green)
             v.col("name",ui.Box {w:.Fill}) { mut v => v.label_styled(clip(s.title,49),heading) }
-            if s.mac { v.button_styled("target",target[s.prefs.target],low,.Field("target")) }
-            v.button_styled("record",if s.busy { "Finish" } else if s.mac { "●   Record" } else { "●   Record 15 s" },mint,.Job("record"))
-            if s.mac { v.button_styled("shot","Screenshot",low,.Job("still")) }
+            if s.mac || s.win { v.button_styled("target",target[s.prefs.target],low,.Field("target")) }
+            v.button_styled("record",if s.busy { "Finish" } else if s.mac || s.win { "●   Record" } else { "●   Record 15 s" },mint,.Job("record"))
+            if s.mac || s.win { v.button_styled("shot","Screenshot",low,.Job("still")) }
             v.button_styled("import","Import",low,.Job("import"))
             v.button_styled("settings",if s.mode==2 { "Done" } else { "Settings" },low,.Field("settings"))
         }
@@ -209,15 +211,24 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
                             v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
                             v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
+                        }
+                        if s.win {
+                            v.label_styled("F8 finishes  ·  Esc cancels",sub)
+                            v.label_styled("DirectShow microphone name",sub)
+                            v.field("audioDevice","Leave blank for silent",s.prefs.device,ui.FieldSpec {style:low}) {move value => .Device(value)}
+                        }
+                        if s.mac || s.win {
                             v.label_styled("Record, screenshot, paste shortcuts",sub)
                             v.row("keys",ui.Box {gap:6.0,align:.Center}) {mut v =>
-                                v.button_styled("key",if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"},low,.Field("alt"))
+                                v.button_styled("key",if s.win {if s.prefs.alt {"Ctrl Alt Shift"} else {"Alt Shift"}} else if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"},low,.Field("alt"))
                                 v.field("recordKey","Record",s.prefs.record_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:true}}
                                 v.label_styled("4",normal)
                                 v.field("pasteKey","Paste",s.prefs.paste_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:false}}
                             }
                             v.button_styled("reset","Reset shortcuts",low,.Field("reset"))
                             v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
+                        }
+                        if s.mac {
                             v.button_styled("permission","Recording permissions",low,.Job("permission"))
                         }
                         v.label_styled("Export and storage",green)
@@ -226,6 +237,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.label_styled("Margin  ${s.prefs.margin}%",normal)
                             v.button_styled("increase","+",low,.Field("more"))
                         }
+                        if s.doc.target.mode=="display" && s.masks.is_empty() {v.button_styled("preview-crop","Preview full frames and crop",low,.Job("preview-crop"))}
                         v.button_styled("autocrop","Rebuild with activity crop",low,.Job("crop"))
                         if s.mac {
                             v.button_styled("shrink",if s.prefs.compress {"Compress iPhone after 1 min"} else {"Keep original iPhone movies"},low,.Field("compress"))
@@ -238,7 +250,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("folder","Change library folder",low,.Job("folder"))
                             v.button_styled("check","Check releases",low,.Job("releases"))
                         }
-                        v.label_styled("Cueframe 0.2.0   /   Blood",sub)
+                        v.label_styled("Cueframe 0.2.1   /   Blood",sub)
                     }
                 } else {
                 v.label_styled(if s.mode==1 {"Search recordings"} else {"Search words, time or action"},sub)
@@ -313,6 +325,7 @@ impl ui.App<Action> for Review {
                 }
             },
             .Job {name} => s.pending=name.clone(),
+            .Device {value} => {s.prefs.device=clip(value,200);s.pending="prefs"},
             .Query {value} => s.query=value.clone(),
             .Library {index} => {s.entry=index;s.pending="switch"},
             .Cover {box} => {s.masks.push(box.clone());s.pending="repaint";s.notice="Cover added to report and sheet. Original unchanged."},

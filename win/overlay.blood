@@ -1,0 +1,143 @@
+namespace windows
+
+@repr(C)
+@derive(Copy)
+pub struct Message {
+    hwnd:u64=0
+    message:u32=0
+    word:u64=0
+    param:u64=0
+    time:u32=0
+    cursor:Point=Point {}
+    reserved:u32=0
+}
+extern service Graphics {
+    fn create(ex:u32,name:std.ffi.CStr,title:std.ffi.CStr,style:u32,x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,instance:u64,param:u64) -> u64 = "CreateWindowExA"
+    fn show(hwnd:u64,cmd:i32) -> i32 = "ShowWindow"
+    fn exclude(hwnd:u64,mode:u32) -> i32 = "SetWindowDisplayAffinity"
+    fn layer(hwnd:u64,key:u32,alpha:u8,flags:u32) -> i32 = "SetLayeredWindowAttributes"
+    fn destroy(hwnd:u64) -> i32 = "DestroyWindow"
+    fn read(mut data:Message,hwnd:u64,first:u32,last:u32,mode:u32) -> i32 = "PeekMessageA"
+    fn dispatch(mut data:Message) -> i64 = "DispatchMessageA"
+    fn dc(hwnd:u64) -> u64 = "GetDC"
+    fn release(hwnd:u64,dc:u64) -> i32 = "ReleaseDC"
+    fn stock(id:i32) -> u64 = "GetStockObject"
+    fn fill(dc:u64,mut r:Rect,brush:u64) -> i32 = "FillRect"
+    fn pen(style:i32,width:i32,color:u32) -> u64 = "CreatePen"
+    fn select(dc:u64,obj:u64) -> u64 = "SelectObject"
+    fn delete(obj:u64) -> i32 = "DeleteObject"
+    fn box(dc:u64,x:i32,y:i32,r:i32,b:i32) -> i32 = "Rectangle"
+    fn start(dc:u64,x:i32,y:i32,old:u64) -> i32 = "MoveToEx"
+    fn line(dc:u64,x:i32,y:i32) -> i32 = "LineTo"
+    fn dot(dc:u64,l:i32,t:i32,r:i32,b:i32) -> i32 = "Ellipse"
+    fn text(dc:u64,x:i32,y:i32,s:std.ffi.CStr,n:i32) -> i32 = "TextOutA"
+    fn color(dc:u64,c:u32) -> u32 = "SetTextColor"
+    fn background(dc:u64,c:u32) -> u32 = "SetBkColor"
+    fn from_point(move p:Point) -> u64 = "WindowFromPoint"
+    fn root(id:u64,flag:u32) -> u64 = "GetAncestor"
+    fn keyboard(vk:u8,scan:u8,flag:u32,extra:u64) = "keybd_event"
+}
+
+pub fn surface(rect:Rect,picking:bool) -> u64 needs {Graphics} {
+    let ex:u32=if picking {0x08080088} else {0x080800a8}
+    let hwnd=Graphics.create(ex,c"STATIC",c"",0x80000000,rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,0,0,0,0)
+    if hwnd==0 {return 0}
+    if Graphics.layer(hwnd,0,if picking {72} else {255},if picking {2} else {1})==0 || (!picking && Graphics.exclude(hwnd,17)==0) {
+        let _=Graphics.destroy(hwnd)
+        return 0
+    }
+    let _=Graphics.show(hwnd,8)
+    hwnd
+}
+
+pub fn render(hwnd:u64,w:i32,h:i32,stroke:Stroke,hint:str,rect:Rect) needs {Graphics} {
+    if hwnd==0 {return}
+    let event=Message {}
+    while Graphics.read(mut event,0,0,0,1)!=0 {let _=Graphics.dispatch(mut event)}
+    let dc=Graphics.dc(hwnd)
+    if dc==0 {return}
+    defer {let _=Graphics.release(hwnd,dc)}
+    let area=Rect {right:w,bottom:h}
+    let _=Graphics.fill(dc,mut area,Graphics.stock(4))
+    let pen=Graphics.pen(0,4,0x4436ff)
+    let prev=Graphics.select(dc,pen)
+    let brush=Graphics.select(dc,Graphics.stock(5))
+    let _=Graphics.box(dc,rect.left+2,rect.top+2,rect.right-2,rect.bottom-2)
+    for i in 0..stroke.pts.len()/3 {
+        let x=(stroke.pts[3*i]*w.to_i64()/10000).to_i32()
+        let y=(stroke.pts[3*i+1]*h.to_i64()/10000).to_i32()
+        if stroke.pin>0 {let _=Graphics.dot(dc,x-12,y-12,x+12,y+12)}
+        else if i==0 {let _=Graphics.start(dc,x,y,0)}
+        else {let _=Graphics.line(dc,x,y)}
+    }
+    let _=Graphics.select(dc,brush)
+    let _=Graphics.select(dc,prev)
+    let _=Graphics.delete(pen)
+    let _=Graphics.color(dc,0xffffff)
+    let _=Graphics.background(dc,0x28211e)
+    provide {std.mem.Arena} {
+        let _=Graphics.text(dc,12,12,std.ffi.CStr.from_str(hint) ?? return,hint.len().to_i32())
+    }
+}
+
+pub fn selection(a:Point,b:Point,w:i32,h:i32) -> Rect {
+    Rect {left:std.num.clamp(std.num.min(a.x,b.x),0,w),top:std.num.clamp(std.num.min(a.y,b.y),0,h),
+        right:std.num.clamp(std.num.max(a.x,b.x),0,w),bottom:std.num.clamp(std.num.max(a.y,b.y),0,h)}
+}
+pub fn pick(w:i32,h:i32,mode:str) -> Rect needs {Graphics,Desktop,std.sys.Clock} {
+    let full=Rect {right:w,bottom:h}
+    if mode=="display" {return full}
+    let area_mode=mode=="region"
+    let hwnd=surface(full,area_mode)
+    if hwnd==0 {return Rect {}}
+    defer {let _=Graphics.destroy(hwnd)}
+    let rect=full
+    let origin=Point {}
+    let dragging=false
+    let ready=false
+    for _i in 0..6000 {
+        if Desktop.held(27)<0 {break}
+        let p=Point {}
+        if Desktop.cursor(mut p)==0 {break}
+        let down=Desktop.held(1)<0
+        if !down {ready=true}
+        if area_mode {
+            if ready && down && !dragging {origin=p;dragging=true}
+            if dragging {
+                rect=selection(origin,p,w,h)
+                if !down {return rect}
+            }
+        } else {
+            let id=Graphics.root(Graphics.from_point(p),2)
+            let frame=Rect {}
+            if id!=0 && id!=hwnd && Desktop.bounds(id,mut frame)!=0 {
+                rect=selection(Point {x:frame.left,y:frame.top},Point {x:frame.right,y:frame.bottom},w,h)
+                if Desktop.held(13)<0 {return rect}
+            }
+        }
+        render(hwnd,w,h,Stroke {},if area_mode {"  Drag a region   |   Esc cancels  "} else {"  Hover a window and press Enter   |   Esc cancels  "},rect)
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    Rect {}
+}
+
+pub fn paste() -> u8 needs {Graphics,Desktop,std.sys.Clock} {
+    let active=Desktop.foreground()
+    if active==0 {return 1}
+    for _i in 0..150 {
+        if Desktop.foreground()!=active {return 2}
+        if Desktop.held(16)>=0 && Desktop.held(18)>=0 && Desktop.held(17)>=0 && Desktop.held(86)>=0 {
+            Graphics.keyboard(17,0,0,0)
+            Graphics.keyboard(86,0,0,0)
+            Graphics.keyboard(86,0,2,0)
+            Graphics.keyboard(17,0,2,0)
+            return 0
+        }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    3
+}
+test "desktop selection clips external displays and accepts reverse dragging" {
+    let r=selection(Point {x:1010,y:540},Point {x:-40,y:27},960,720)
+    assert r.left==0 && r.top==27 && r.right==960 && r.bottom==540
+}
