@@ -71,6 +71,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     let recent=msg(cls(c"NSMenu"),c"new")
     let row=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns("Recent captures"),0,ns(""))
     set(row,c"setSubmenu:",recent)
+    item(menu,target,"Updates…","updates")
     item(menu,target,"Quit Cueframe","quit")
     set(entry,c"setMenu:",menu)
     if check {
@@ -104,6 +105,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
         if msg(mailbox,c"count")==0 || (std.sys.Fs.exists(channel) ?? true) {continue}
         let op=string(msg(mailbox,c"firstObject"))
         set(mailbox,c"removeObjectAtIndex:",0)
+        if op=="updates" {update_settings();continue}
         if op.starts_with("url-") {
             op=op[4..op.len()].clone()
             let prompt=msg(cls(c"NSAlert"),c"new")
@@ -116,7 +118,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
         std.sys.Fs.write_atomic(channel,op) ?? break
     }
     let result=std.sys.IoChild.wait(move worker) ?? return 8
-    if result==(.Code {code:0}) {0} else {9}
+    if result==(.Code {code:0}) {update_on_exit();0} else {9}
 }
 test "deep links are an allowlist, never arbitrary commands" {
     assert url_op("cueframe://record")=="record"

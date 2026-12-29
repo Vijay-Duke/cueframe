@@ -1,0 +1,69 @@
+namespace apple
+
+// Updates are available only to users who installed our cask. The app never
+// asks for elevated privileges and Homebrew owns verification and replacement.
+priv fn installed() -> bool needs {Cocoa,std.sys.Fs} {
+    let path=string(msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundlePath"))
+    path=="/Applications/Cueframe.app" &&
+    (std.sys.Fs.exists("/opt/homebrew/bin/brew") ?? false) &&
+    (std.sys.Fs.exists("/opt/homebrew/Caskroom/cueframe") ?? false)
+}
+priv fn defaults() -> u64 needs {Cocoa} {msg(cls(c"NSUserDefaults"),c"standardUserDefaults")}
+priv fn enabled() -> bool needs {Cocoa} {
+    arg(defaults(),c"boolForKey:",ns("CueframeUpdateOnQuit"))&1==1
+}
+pub fn update_settings() needs {Cocoa,std.sys.Fs} {
+    let alert=msg(cls(c"NSAlert"),c"new")
+    let automatic=enabled()
+    let available=installed()
+    set(alert,c"setMessageText:",ns(if automatic {"Automatic updates are on"} else {"Automatic updates are off"}))
+    let help=if available {
+        "When you quit, Cueframe can ask Homebrew to upgrade the Cueframe cask. This runs at most once a day. Open the app again after the upgrade finishes."
+    } else {
+        "Automatic updates require the Cueframe Homebrew cask in /Applications. You can download a new build from the release page."
+    }
+    set(alert,c"setInformativeText:",ns(help))
+    set(alert,c"addButtonWithTitle:",ns("Close"))
+    set(alert,c"addButtonWithTitle:",ns("View releases"))
+    if automatic || available {
+        set(alert,c"addButtonWithTitle:",ns(if automatic {"Turn off"} else {"Upgrade on quit"}))
+    }
+    set(msg(cls(c"NSApplication"),c"sharedApplication"),c"activateIgnoringOtherApps:",1)
+    let result=msg(alert,c"runModal")
+    if result==1001 {
+        let page=arg(cls(c"NSURL"),c"URLWithString:",ns("https://github.com/Vijay-Duke/cueframe/releases"))
+        set(msg(cls(c"NSWorkspace"),c"sharedWorkspace"),c"openURL:",page)
+    }
+    if result==1002 && (automatic || available) {
+        let _=Cocoa.pair(defaults(),sel(c"setBool:forKey:"),if automatic {0} else {1},ns("CueframeUpdateOnQuit"))
+        let _=msg(defaults(),c"synchronize")
+    }
+}
+priv fn due(now:u64,last:u64) -> bool {
+    last==0 || (now>last && now-last>=86400)
+}
+pub fn update_on_exit() needs {Cocoa,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    if !enabled() || !installed() {return}
+    let key=ns("CueframeLastUpgrade")
+    let now=(std.sys.Clock.wall().ns/1000000000).to_u64()
+    if !due(now,arg(defaults(),c"integerForKey:",key)) {return}
+    let cmd=std.sys.command("/opt/homebrew/bin/brew")
+    cmd.args=["upgrade","--cask","vijay-duke/cueframe/cueframe"]
+    cmd.timeout_ns=600000000000
+    let result=std.sys.Process.run_status(cmd) ?? return
+    if result.status==(.Code {code:0}) {
+        let _=Cocoa.pair(defaults(),sel(c"setInteger:forKey:"),now,key)
+        let _=msg(defaults(),c"synchronize")
+    } else {
+        let alert=msg(cls(c"NSAlert"),c"new")
+        set(alert,c"setMessageText:",ns("Homebrew could not update Cueframe"))
+        set(alert,c"setInformativeText:",ns("Run brew upgrade --cask vijay-duke/cueframe/cueframe in Terminal to see the details."))
+        let _=msg(alert,c"runModal")
+    }
+}
+test "updates are at most daily even after clock reversal" {
+    assert due(100,0)
+    assert !due(100,200)
+    assert !due(86499,100)
+    assert due(86500,100)
+}
