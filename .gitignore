@@ -1,0 +1,16 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/cueframe
+
+.tgrep/
+.DS_Store
+build/
+.build/
+*.scrawl/
+.swiftpm/
