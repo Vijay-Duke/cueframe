@@ -5,7 +5,8 @@ scripts/deps.sh
 app=build/Cueframe.app/Contents
 mkdir -p "$app"/{MacOS,Resources}
 if [ "${SKIP_BLOOD:-}" != 1 ]; then
-  blood build --emit staticlib --emit-header build/cue.h -o build/libcue.a
+  scripts/blood build --emit staticlib --emit-header build/cue.h -o build/libcue.a
+  scripts/blood build -o build/cueframe-core
 fi
 swiftc -j 8 -swift-version 5 -target arm64-apple-macos15 -import-objc-header build/cue.h mac/*.swift build/apple/*.swift build/libcue.a -o "$app/MacOS/cueframe" "$@"
 cp mac/Info.plist "$app/"

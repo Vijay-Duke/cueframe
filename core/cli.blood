@@ -1,0 +1,144 @@
+namespace cueframe
+
+// Standalone Blood tools let an agent work without AppKit, a GUI session,
+// microphone access, a native recorder or even the original movie.
+priv fn usage() -> str {
+    "cueframe-core inspect BUNDLE [--json | --marks | --brief Bug|Review|Timeline]\ncueframe-core search BUNDLE PHRASE [--marks]\ncueframe-core verify BUNDLE\ncueframe-core report BUNDLE [--select 1,3] [--no-narration] > report.html\ncueframe-core plan BUNDLE [--at TIME|PHRASE | --mark N]\ncueframe-core rpc < request.json\n"
+}
+
+priv fn flag(a: Vec<str>, key: str) -> Option<str> {
+    for i in 0..a.len() {
+        if a[i] == key && i+1 < a.len() { return .Some(a[i+1].clone()) }
+    }
+    .None
+}
+
+priv fn frames_path(root: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    if !name.starts_with("frames/") || !name.ends_with(".png") { return .None }
+    if name.contains("..") || name.contains("\\") || name.contains(":") || name.split("/").len() != 2 { return .None }
+    let dir = std.path.join(root,"frames")
+    let info = std.sys.Fs.stat(dir) ?? return .None
+    if info.kind != .Dir { return .None }
+    let path = std.path.join(root,name)
+    let entry = std.sys.Fs.stat(path) ?? return .None
+    if entry.kind != .File || entry.len > 33554432 { return .None }
+    .Some(path)
+}
+
+priv fn verify_doc(root: str, c: Capture) -> ResultData needs { std.sys.Fs } {
+    if c.keyframes.is_empty() || c.keyframes.len() > 120 { return ResultData { error: "Expected 1–120 frames" } }
+    let previous: u64 = 0
+    let paths: Set<str> = Set.new()
+    for i in 0..c.keyframes.len() {
+        let f = c.keyframes[i]
+        if f.index != i+1 || f.t < previous || f.t > c.durationMs {
+            return ResultData { error: "Unexpected index or timestamp in frame ${i+1}" }
+        }
+        previous = f.t
+        if !paths.insert(f.file.clone()) { return ResultData { error: "Duplicate frame filename" } }
+        let .Some(path) = frames_path(root,f.file) else { return ResultData { error: "Missing or unsafe frame ${i+1}" } }
+        let data = std.sys.Fs.read(path) ?? return ResultData { error: "Unreadable frame ${i+1}" }
+        if data.len() < 24 || data[0] != 137 || data[1] != 80 || data[2] != 78 || data[3] != 71 {
+            return ResultData { error: "Invalid PNG signature in frame ${i+1}" }
+        }
+    }
+    for m in c.marks {
+        if m.t0 > m.t1 || m.boxNorm.len() != 4 || (!m.frame.is_empty() && !paths.contains(m.frame)) {
+            return ResultData { error: "Broken mark ${m.id}" }
+        }
+        for n in m.strokes {
+            if n >= c.strokes.len() { return ResultData { error: "Missing stroke for ${m.id}" } }
+        }
+    }
+    for f in ["contact-sheet.png","summary.md"] {
+        let meta = std.sys.Fs.stat(std.path.join(root,f)) ?? return ResultData { error: "Missing $f" }
+        if meta.kind != .File || meta.len == 0 { return ResultData { error: "Invalid $f" } }
+    }
+    ResultData { text: "OK · ${c.keyframes.len()} frames · ${c.marks.len()} marks · ${clock(c.durationMs)}" }
+}
+
+priv fn selected_frames(args: Vec<str>, c: Capture) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    if args.contains("--select") {
+        let .Some(raw) = flag(args,"--select") else { return [] }
+        for item in raw.split(",") {
+            let n = std.num.parse_u64(item.trim()) ?? return []
+            if ids.contains(n) || n == 0 || n > c.keyframes.len() { return [] }
+            ids.push(n)
+        }
+    } else {
+        for f in c.keyframes { ids.push(f.index) }
+    }
+    ids
+}
+
+priv fn portable_report(root: str, args: Vec<str>, c: Capture) -> ResultData needs { std.sys.Fs } {
+    let images: Vec<str> = []
+    let ids = selected_frames(args,c)
+    if ids.is_empty() { return ResultData { error: "Invalid frame selection" } }
+    let size: u64 = 0
+    for f in c.keyframes {
+        if !ids.contains(f.index) { continue }
+        let .Some(file) = frames_path(root,f.file) else { return ResultData { error: "Missing or unsafe frame" } }
+        let png = std.sys.Fs.read(file) ?? return ResultData { error: "Unreadable frame" }
+        size += png.len()
+        if size > 67108864 { return ResultData { error: "Select fewer frames (64 MiB limit)" } }
+        images.push(std.enc.base64_str(png,.Standard))
+    }
+    report(Request { op: "report", capture: c.clone(), images: images, selected: ids,
+        title: flag(args,"--title") ?? "", narration: !args.contains("--no-narration") })
+}
+
+pub fn commands(args: Vec<str>) -> ResultData needs { std.sys.Fs } {
+    if args.is_empty() || args[0] == "--help" { return ResultData { text: usage() } }
+    if args.len() < 2 { return ResultData { error: "Supply the path to a .scrawl folder" } }
+    let root = args[1]
+    let manifest = std.path.join(root,"scrawl.json")
+    let info = std.sys.Fs.stat(manifest) ?? return ResultData { error: "No scrawl.json at $root" }
+    if info.kind != .File || info.len > 67108864 { return ResultData { error: "Unsafe or oversized manifest" } }
+    let json = std.sys.Fs.read_text(manifest) ?? return ResultData { error: "Cannot read $manifest" }
+    let c = std.json.decode<Capture>(json) ?? return ResultData { error: "Invalid manifest" }
+    if args[0] == "verify" { return verify_doc(root,c) }
+    if args[0] == "report" { return portable_report(root,args,c) }
+    if args[0] == "inspect" {
+        if args.contains("--json") { return ResultData { text: json } }
+        if args.contains("--marks") { return ResultData { text: std.json.encode(c.marks) } }
+        let ids = selected_frames(args,c)
+        if ids.is_empty() { return ResultData { error: "Invalid frame selection" } }
+        return brief(Request { op: "brief", capture: c, template: flag(args,"--brief") ?? "Brief",
+            selected: if args.contains("--select") { ids } else { [] },
+            narration: !args.contains("--no-narration"), path: if args.contains("--no-path") { "" } else { root.clone() } })
+    }
+    if args[0] == "search" {
+        let query = args.get_cloned(2) ?? ""
+        let r = review(Request { op: "review", capture: c.clone(), query: query, mark: if args.contains("--marks") { 1 } else { 0 } })
+        let text = ""
+        for f in c.keyframes {
+            if r.times.contains(f.index) { text.push("${clock(f.t)} #${f.index} ${f.file} · ${f.event} ${f.said}\n") }
+        }
+        return ResultData { text: text }
+    }
+    if args[0] == "plan" {
+        let req = Request { op: if args.contains("--at") || args.contains("--mark") { "zoom" } else { "build" },
+            capture: c,query: flag(args,"--at") ?? "",mark: std.num.parse_u64(flag(args,"--mark") ?? "0") ?? 0 }
+        let p = dispatch(req)
+        return ResultData { error: p.error.clone(),text: std.json.encode(p) }
+    }
+    ResultData { error: usage() }
+}
+
+test "selection is explicit and fail closed" {
+    let c = Capture { durationMs: 5, keyframes: [Frame { t: 0,index: 1,reason: "initial",file: "a" }] }
+    assert selected_frames(["--select","1"],c) == [1]
+    assert selected_frames(["--select","1,2"],c).is_empty()
+    assert selected_frames(["--select","1,1"],c).is_empty()
+    assert selected_frames(["--select"],c).is_empty()
+}
+
+test "path traversal and missing files fail safely" {
+    provide { std.sys.MemFs } {
+        assert frames_path("/example","frames/../x.png").is_none()
+        assert frames_path("/example","frames/a.png").is_none()
+        assert !commands(["verify","bad"]).error.is_empty()
+    }
+}

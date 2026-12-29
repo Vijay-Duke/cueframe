@@ -1,0 +1,53 @@
+name: Check Cueframe
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Blood package
+        run: |
+          scripts/blood check
+          scripts/blood lint
+          scripts/blood test
+      - name: Build portable agent tools
+        run: |
+          mkdir -p build
+          scripts/blood build -o build/cueframe-core
+          build/cueframe-core --help
+      - name: Check native app and recording fixtures
+        if: runner.os == 'macOS'
+        run: |
+          scripts/build.sh
+          python3 tests/integration.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cueframe-core-${{ runner.os }}
+          path: build/cueframe-core
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Blood toolchain
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP/blood.zip"
+          Invoke-WebRequest https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') { throw "Compiler checksum mismatch" }
+          Expand-Archive $archive -DestinationPath "$env:RUNNER_TEMP/blood"
+          (Get-ChildItem "$env:RUNNER_TEMP/blood" -Recurse -Filter blood.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+      - run: blood test
+      - run: blood build -o cueframe-core.exe
+      - run: .\cueframe-core.exe --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cueframe-core-Windows
+          path: cueframe-core.exe

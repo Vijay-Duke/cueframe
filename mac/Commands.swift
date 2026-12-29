@@ -14,6 +14,7 @@ Cueframe 0.1.0    Screen evidence for coding agents
   cueframe zoom BUNDLE --at TIME|PHRASE | --mark N [--count N] [--out PNG]
   cueframe export BUNDLE --out FILE [--zoom] [--size N] [--fps N] [--hevc]
                   [--crop auto|full|x,y,w,h] [--no-ink] [--no-clicks]
+  cueframe report BUNDLE --out FILE.html [--select 1,3] [--no-narration]
   cueframe autocrop BUNDLE [--margin 0.2] [--out PATH] [--full]
   cueframe reprocess BUNDLE [--out PATH] [--transcribe]
   cueframe retranscribe BUNDLE [--command /path/to/transcriber]
@@ -211,6 +212,17 @@ func cli(_ args:[String]) async throws {
         if cmd == "recover" { try await recover(root); print(root.path); return }
         let doc = try root.file("scrawl.json").read()
         switch cmd {
+        case "report":
+            guard let output else { throw HelperError("Specify --out FILE.html") }
+            var selection = Set(doc.rows("keyframes").map{$0.int("index")})
+            if let list = option("--select",in:args) {
+                let raw = list.split(separator:",",omittingEmptySubsequences:false)
+                let ids = Set(raw.compactMap{Int($0)})
+                guard !ids.isEmpty,ids.count == raw.count,ids.isSubset(of:selection) else { throw HelperError("Invalid frame selection.") }
+                selection = ids
+            } else if args.contains("--select") { throw HelperError("Specify frame numbers.") }
+            try share(root,doc,URL(fileURLWithPath:output),selected:selection,title:option("--title",in:args) ?? "Capture highlights",voice:!args.contains("--no-narration"))
+            print(output)
         case "inspect":
             if args.contains("--json") { emit(doc) }
             else if args.contains("--marks") { emit(doc.rows("marks")) }

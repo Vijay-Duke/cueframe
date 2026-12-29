@@ -69,7 +69,7 @@ final class RegionView:NSView {
         (text as NSString).draw(at:CGPoint(x:bounds.midX-180,y:bounds.maxY-96),withAttributes:[.font:NSFont.systemFont(ofSize:19,weight:.semibold),.foregroundColor:NSColor.white])
     }
 }
-func selectRegion(_ screen:NSScreen) async -> CGRect? {
+@MainActor func selectRegion(_ screen:NSScreen) async -> CGRect? {
     let panel = PickerPanel(contentRect:screen.frame,styleMask:.borderless,backing:.buffered,defer:false)
     panel.isOpaque = false
     panel.backgroundColor = .clear
@@ -117,7 +117,7 @@ struct CapsuleView:View {
     }
 }
 
-final class Recorder:NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
+@MainActor final class Recorder:NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
     var stream:SCStream?
     var output:SCRecordingOutput?
     var root:URL!
@@ -242,7 +242,7 @@ final class Recorder:NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
         HotKeys.shared.add(3,kVK_Escape,0)
         HotKeys.shared.add(4,kVK_ANSI_Z,cmdKey)
         monitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.leftMouseUp,.rightMouseDown,.rightMouseUp,.scrollWheel]) { [weak self] event in self?.handle(event) }
-        let t = Timer(timeInterval:1/60,repeats:true) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval:1/60,repeats:true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t,forMode:.common)
         timer = t
     }
@@ -357,7 +357,7 @@ final class Recorder:NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
         }
         if !stopping { checkpoint() }
         let folder = root!, data = doc
-        Task {
+        Task.detached {
             do {
                 var capture = data
                 capture["durationMs"] = try await Media.probe(folder.file("recording.mp4")).int("durationMs")
@@ -367,7 +367,7 @@ final class Recorder:NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
             } catch { DispatchQueue.main.async { self.onComplete(.failure(error)) } }
         }
     }
-    func recordingOutputDidFinishRecording(_ recordingOutput:SCRecordingOutput) { DispatchQueue.main.async { self.complete() } }
-    func recordingOutput(_ recordingOutput:SCRecordingOutput,didFailWithError error:Error) { DispatchQueue.main.async { self.complete(error) } }
-    func stream(_ stream:SCStream,didStopWithError error:Error) { DispatchQueue.main.async { self.complete(error) } }
+    nonisolated func recordingOutputDidFinishRecording(_ recordingOutput:SCRecordingOutput) { DispatchQueue.main.async { self.complete() } }
+    nonisolated func recordingOutput(_ recordingOutput:SCRecordingOutput,didFailWithError error:Error) { DispatchQueue.main.async { self.complete(error) } }
+    nonisolated func stream(_ stream:SCStream,didStopWithError error:Error) { DispatchQueue.main.async { self.complete(error) } }
 }

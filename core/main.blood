@@ -10,14 +10,29 @@ pub fn bridge(input: [u8], mut output: [u8]) -> u64 {
     result.len()
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
-    let input = std.sys.Stdio.read_all_bytes(67108864)?.to_str()?
-    std.sys.Stdio.write_out(run(input))?
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "rpc" {
+            let input = std.sys.Stdio.read_all_bytes(67108864)?.to_str()?
+            std.sys.Stdio.write_out(run(input))?
+            return 0
+        }
+        let result = commands(args)
+        if !result.error.is_empty() {
+            std.sys.Stdio.eprintln(result.error)
+            return 1
+        }
+        std.sys.Stdio.write_out(result.text)?
+        if !result.text.ends_with("\n") { std.sys.Stdio.write_out("\n")? }
+        0
+    }
 }
 
 pub fn dispatch(r: Request) -> ResultData {
     if r.capture.durationMs > 86400000 { return ResultData { error: "Duration exceeds one day" } }
     match r.op {
+        "report" => report(r),
         "cleanup" => ResultData { text: cleanup(r.storage) },
         "review" => review(r),
         "phone" => phone(r.timeline),

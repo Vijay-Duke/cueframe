@@ -44,6 +44,8 @@ struct Entry:Identifiable {
     @Published var expanded = false
     @Published var player:AVPlayer?
     @Published var recording = false
+    @Published var masks = [Int:[CGRect]]()
+    @Published var masking = false
     @Published var shortcutWarning = ""
     weak var window:NSWindow?
     var recorder:Recorder?
@@ -95,6 +97,7 @@ struct Entry:Identifiable {
             guard !input.rows("keyframes").isEmpty else { throw HelperError("No frames found.") }
             player?.pause()
             player = nil
+            masks.removeAll()
             url = root
             doc = input
             title = name

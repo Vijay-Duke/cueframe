@@ -1,6 +1,6 @@
 namespace cueframe
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct Storage {
     age: u64 = 0
     idle: u64 = 0

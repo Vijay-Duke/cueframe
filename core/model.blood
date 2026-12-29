@@ -96,6 +96,7 @@ pub struct Screen {
 
 @derive(std.Json)
 pub struct Request {
+    images: Vec<str> = []
     storage: Storage = Storage {}
     timeline: Timeline = Timeline {}
     op: str

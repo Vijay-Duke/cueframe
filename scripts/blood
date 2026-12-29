@@ -1,0 +1,23 @@
+#!/bin/bash
+# Use the matching compiler without modifying user shell configuration.
+set -euo pipefail
+version=0.0.26
+if command -v blood >/dev/null && [[ "$(blood --version)" == "blood $version "* ]]; then
+    exec blood "$@"
+fi
+case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) platform=macos-arm64; sha=d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028 ;;
+    Linux-x86_64) platform=linux-x86_64; sha=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6 ;;
+    Linux-aarch64) platform=linux-arm64; sha=5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870 ;;
+    *) echo "Use Blood $version for your platform." >&2; exit 1 ;;
+esac
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/cueframe/$version-$platform"
+if [ ! -x "$dir/blood" ]; then
+    mkdir -p "$dir"
+    archive="$dir/blood.tar.gz"
+    curl -fLsS --retry 3 "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-$platform.tar.gz" -o "$archive"
+    echo "$sha  $archive" | shasum -a 256 -c >&2
+    tar xzf "$archive" -C "$dir"
+    rm "$archive"
+fi
+exec "$dir/blood" "$@"

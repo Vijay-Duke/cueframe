@@ -39,6 +39,7 @@ pub fn focus(r: Request, frames: Vec<Frame>, marks: Vec<Mark>, i: u64) -> Vec<f6
     padded(b,r.margin)
 }
 
+@derive(Copy)
 priv struct Point {
     t: u64
     x: f64

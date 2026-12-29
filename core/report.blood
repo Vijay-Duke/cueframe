@@ -1,0 +1,63 @@
+namespace cueframe
+
+// Render a portable read-only report. Only selected frame bytes cross the
+// boundary. The source directory, movie, raw manifest and audio never do.
+priv fn escape(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+
+priv fn style() -> str {
+    r#"<style>
+    :root{color-scheme:dark;background:#15161a;color:#eeeef4;font:16px/1.55 system-ui}
+    body{max-width:960px;margin:auto;padding:40px 5%}
+    header,section{margin-bottom:38px}
+    small,a{color:#83efd3;font-weight:650;text-decoration:none}
+    h1{letter-spacing:-.04em;line-height:1.15;font-size:clamp(28px,5vw,46px)}
+    nav{display:flex;flex-wrap:wrap;gap:10px}
+    nav a{background:#293e3c;border-radius:9px;padding:8px 14px}
+    nav a:focus-visible{outline:2px solid white}
+    article{background:#202126;padding:20px;margin:0 0 24px;border-radius:16px;break-inside:avoid}
+    article:target{outline:2px solid #83efd3}
+    img{display:block;width:100%;height:auto;border-radius:9px}
+    p{margin:10px 0;overflow-wrap:anywhere}
+    h2{font-size:18px;font-weight:600;margin:0 0 14px}
+    footer{color:#a3a5ae;padding-bottom:40px}
+    @media print{body,article{color:#111;background:white}nav,footer{display:none}small,a{color:#175e50}}
+    </style>"#
+}
+
+pub fn report(r: Request) -> ResultData {
+    let c = r.capture
+    let name = if r.title.trim().is_empty() { "Capture highlights" } else { escape(r.title.trim()) }
+    let page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    page.push("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'\">")
+    page.push("<title>$name · Cueframe</title>${style()}<body><header id=\"top\"><small>CUEFRAME &nbsp; / &nbsp; SELECTED MOMENTS</small><h1>$name</h1><nav>")
+    let body = ""
+    let n: u64 = 0
+    for f in c.keyframes {
+        if !r.selected.contains(f.index) { continue }
+        if n >= r.images.len() || !r.images[n].starts_with("iVBORw0KGgo") { return ResultData { error: "Missing PNG for selected frame" } }
+        let stamp = clock(f.t)
+        page.push("<a href=\"#f${f.index}\">#${f.index} · $stamp</a>")
+        body.push("<article id=\"f${f.index}\"><h2><small>$stamp &nbsp; / &nbsp; #${f.index}</small> &nbsp; ${escape(f.event)}</h2>")
+        body.push("<img alt=\"Frame ${f.index} at $stamp\" src=\"data:image/png;base64,${escape(r.images[n])}\">")
+        if r.narration && !f.said.is_empty() { body.push("<p>${escape(f.said)}</p>") }
+        body.push("</article>")
+        n += 1
+    }
+    if n == 0 || n != r.selected.len() || n != r.images.len() { return ResultData { error: "Frame selection does not match the images" } }
+    page.push("</nav></header><main>$body</main><footer><a href=\"#top\">Back to moments ↑</a> &nbsp; · &nbsp; Exported with Cueframe</footer></body></html>")
+    ResultData { text: page }
+}
+
+test "offline report omits hidden data and escapes markup" {
+    let doc = Capture { durationMs: 4000, note: "PRIVATE",keyframes: [
+        Frame { index: 1,t: 100,reason: "mark",file: "PRIVATE",event: "<script>",said: "PRIVATE" },
+        Frame { index: 2,t: 900,reason: "speech",file: "b",event: "PRIVATE" }
+    ] }
+    let html = report(Request { op: "report",capture: doc,selected: [1],images: ["iVBORw0KGgo="],narration: false,path: "PRIVATE" }).text
+    assert !html.contains("PRIVATE")
+    assert !html.contains("<script>")
+    assert html.contains("&lt;script&gt;")
+    assert html.contains("data:image/png")
+}

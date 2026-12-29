@@ -84,6 +84,7 @@ struct StudioView:View {
             }
         }
         .sheet(isPresented:$s.settings) { Preferences(s:s) }
+        .sheet(isPresented:$s.masking) { MaskEditor(s:s) }
         .sheet(isPresented:$s.preview) { briefPreview }
         .alert("Cueframe",isPresented:Binding(get:{ !s.problem.isEmpty },set:{ if !$0 { s.problem = "" } })) {
             Button("OK") { s.problem = "" }
@@ -166,6 +167,9 @@ struct StudioView:View {
             IconButton(s.pinned ? "pin.fill":"pin","Protect from cleanup") { s.protect() }.foregroundStyle(s.pinned ? accent:.white)
             IconButton("folder","Reveal capture") { if let url = s.url { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
             Menu {
+                Button("Selected moments as HTML…") { s.saveReport() }.disabled(s.selected.isEmpty)
+                Button("Cover details in this frame…") { s.masking = true }
+                Divider()
                 Button("Movie with auto-zoom…") { s.saveMovie(true) }.disabled(s.movie == nil)
                 Button("Movie with fixed view…") { s.saveMovie(false) }.disabled(s.movie == nil)
                 Button("Open contact sheet") { if let file = try? s.url?.child("contact-sheet.png") { NSWorkspace.shared.open(file) } }
@@ -192,6 +196,7 @@ struct StudioView:View {
                 Text("\(s.index+1) of \(s.frames.count)").foregroundStyle(muted).monospacedDigit()
                 IconButton("chevron.right","Next moment") { s.jump(s.index+1) }.keyboardShortcut(.rightArrow,modifiers:[]).disabled(s.index >= s.frames.count-1)
                 Spacer()
+                IconButton((s.masks[s.current.int("index")] ?? []).isEmpty ? "rectangle.dashed":"rectangle.fill","Cover details in the HTML report") { s.masking = true }
                 if s.url?.file("frames-full").exists == true { IconButton(s.full ? "crop":"rectangle.expand.vertical","Toggle full frame") { s.full.toggle() } }
                 IconButton(s.expanded ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right","Focus view") { s.expanded.toggle() }
             }
