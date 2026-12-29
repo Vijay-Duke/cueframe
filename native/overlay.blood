@@ -78,3 +78,32 @@ test "recording bar hit regions are disjoint" {
     assert hit(hud,objc.CgPoint {x:255.0,y:30.0})==2
     assert hit(hud,objc.CgPoint {x:255.0,y:50.0})==0
 }
+
+pub fn switcher(bar:objc.CgRect) -> u64 needs {Cocoa} {
+    let panel=floating(objc.CgRect.new(bar.origin.x,bar.origin.y+42.0,314.0,36.0),false)
+    let view=msg(panel,c"contentView")
+    let bg=msg(view,c"layer")
+    set(bg,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"blackColor"),c"CGColor"))
+    let _=Cocoa.real(bg,sel(c"setCornerRadius:"),17.0)
+    let titles=["Area","Window","Screen","iPhone"]
+    for i in 0..4 {
+        let name=arg(cls(c"NSTextField"),c"labelWithString:",ns(titles[i]))
+        set(name,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
+        set(name,c"setAlignment:",1)
+        let _=Cocoa.bounds(name,sel(c"setFrame:"),objc.CgRect.new(i.to_f64()*78.5,7.0,78.5,20.0))
+        set(view,c"addSubview:",name)
+    }
+    panel
+}
+pub fn selected(bar:objc.CgRect,p:objc.CgPoint) -> str {
+    let x=p.x-bar.origin.x
+    let y=p.y-bar.origin.y
+    if x<0.0 || x>=314.0 || y<42.0 || y>=78.0 {return ""}
+    ["--area","--window","--screen","--iphone"][(x/78.5).to_u64()].clone()
+}
+test "switcher does not accept clicks outside the bar" {
+    let bar=objc.CgRect.new(20.0,5.0,314.0,38.0)
+    assert selected(bar,objc.CgPoint {x:180.0,y:48.0})=="--screen"
+    assert selected(bar,objc.CgPoint {x:180.0,y:46.0})==""
+    assert selected(bar,objc.CgPoint {x:335.0,y:70.0})==""
+}

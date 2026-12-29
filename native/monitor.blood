@@ -11,6 +11,9 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
     let limit = std.num.parse_u64(flag(args,"--ms")) ?? 5000
     let hud=overlay(rect)
     defer clear(hud)
+    let targets=if args.contains("--switch") {switcher(hud.bar)} else {0}
+    defer set(targets,c"orderOut:",0)
+    let showing=targets!=0
     let (device,level)=if args.contains("--duck") {dim()} else {(0u32,0.0f32)}
     defer restore(device,level)
     let labels=args.contains("--labels")
@@ -37,7 +40,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
         let flags = Cocoa.flags(0)
         let shift = flags & 131072 != 0
         let option = flags & 524288 != 0
-        let hot = option && shift && Cocoa.key(0,1)
+        let hot = stop.is_empty() && option && shift && Cocoa.key(0,1)
         if now>=limit || (hot && !previous && now>400) || (!stop.is_empty() && (std.sys.Fs.exists(stop) ?? false)) { break }
         previous=hot
         let command = flags & 1048576 != 0
@@ -54,7 +57,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
         if now>=tick {
             let seconds=now/1000%60
             let part=if seconds<10 {"0$seconds"} else {"$seconds"}
-            set(hud.title,c"setStringValue:",ns("●   ${now/60000}:$part    ·    ⇧ Ink   M Flag"))
+            set(hud.title,c"setStringValue:",ns("●   ${now/60000}:$part    ·    ⇧ Ink   ⌥⇧M"))
             tick=now+500
         }
         if now>=windows && log.target.mode=="display" {
@@ -62,7 +65,15 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
             if log.windows.is_empty() || std.json.encode(snap.windows)!=std.json.encode(log.windows[log.windows.len()-1].windows) {log.windows.push(snap)}
             windows=now+750
         }
+        if showing && now>3500 {set(targets,c"orderOut:",0);showing=false}
         if Cocoa.down(0,0) && now>400 {
+            if showing {
+                let next=selected(hud.bar,p)
+                if !next.is_empty() {
+                    std.sys.Fs.write_atomic("$checkpoint.switch",next) ?? return false
+                    return false
+                }
+            }
             let action=hit(hud,p)
             if action==1 {break}
             if action==2 {return false}

@@ -11,6 +11,8 @@ pub struct Prefs {
     folder:str = ""
     paste:bool = true
     alt:bool = false
+    record_key:str = "s"
+    paste_key:str = "v"
     device:str = ""
     zoom:bool = true
     duck:bool = false
@@ -89,6 +91,7 @@ priv fn share_args(s:Review,out:str,sheet:bool) -> Vec<str> {
     for id in chosen(s) { if !ids.is_empty() { ids.push(",") };ids.push("$id") }
     let params:Vec<str> = ["report",s.root.clone(),"--out",out.clone(),"--select",ids]
     if sheet { params.push("--sheet") }
+    else if !s.title.is_empty() {params.push("--title");params.push(s.title.clone())}
     if !s.voice { params.push("--no-narration") }
     for m in s.masks {
         if s.include[m.index] {
@@ -98,12 +101,29 @@ priv fn share_args(s:Review,out:str,sheet:bool) -> Vec<str> {
     }
     params
 }
+priv fn code(key:str) -> u32 {
+    let keys=["a","s","d","f","h","g","z","x","c","v","","b","q","w","e","r","y","t"]
+    if key.is_empty() {return 999}
+    for i in 0..keys.len() {if keys[i]==key {return i.to_u32()}}
+    match key {
+        "o" => 31,
+        "u" => 32,
+        "i" => 34,
+        "p" => 35,
+        "l" => 37,
+        "j" => 38,
+        "k" => 40,
+        "n" => 45,
+        "m" => 46,
+        _ => 999,
+    }
+}
 priv fn bindings(mut sh:ui.Window,p:Prefs) -> bool needs {ui.WindowHost} {
     for id in 1..4 { let _ = sh.unregister_hotkey(id.to_u32()) }
     let mods = ui.Mods {opt:true,shift:true,ctrl:p.alt}
-    let a = sh.register_hotkey(1,1,mods)
+    let a = sh.register_hotkey(1,code(p.record_key),mods)
     let b = sh.register_hotkey(2,21,mods)
-    let c = !p.paste || sh.register_hotkey(3,9,mods)
+    let c = !p.paste || sh.register_hotkey(3,code(p.paste_key),mods)
     a && b && c
 }
 priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Clock} {
@@ -112,6 +132,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     let mac = std.os.target_os()==1
     let dest = std.path.join(location(s.prefs),"cue-${cueframe.unique()}.scrawl")
     if job=="prefs" {
+        if code(s.prefs.record_key)==999 || code(s.prefs.paste_key)==999 {s.notice="Choose a shortcut letter";return []}
         std.sys.Fs.make_dir_all(cueframe.library()) ?? return []
         if !cueframe.save(prefs_file(),std.json.encode(s.prefs)) { s.notice="Could not save preferences" }
         populate(mut s)
@@ -174,6 +195,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         let args:Vec<str> = [if job=="record" { "record" } else { "screenshot" },"--out",dest,"--duration","7200"]
         let target=if job=="quick" { 1 } else if s.target_override<=4 {s.target_override} else { s.prefs.target }
         s.target_override=9
+        if job=="record" {args.push("--switch")}
         if target==1 { args.push("--area") }
         if target==2 { args.push("--window");args.push("pick") }
         if target==3 { args.push("--recent") }

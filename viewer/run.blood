@@ -16,10 +16,12 @@ priv fn change(mut s:Review,name:str) {
             let reset=chosen(s)==[s.doc.keyframes[s.active].index]
             for i in 0..s.include.len() { s.include[i]=reset || i==s.active }
         },
+        "edit" => s.edit=!s.edit,
         "paths" => s.paths=!s.paths,
         "undo" => { let m=s.masks.pop() ?? return;s.active=m.index;s.pending="repaint"},
         _ => {
             match name {
+                "reset" => {s.prefs.record_key="s";s.prefs.paste_key="v";s.prefs.alt=false;s.prefs.paste=true},
                 "target" => s.prefs.target=(s.prefs.target+1)%5,
                 "template" => s.prefs.mode=(s.prefs.mode+1)%4,
                 "mic" => s.prefs.mic=!s.prefs.mic,
@@ -38,7 +40,7 @@ priv fn change(mut s:Review,name:str) {
 }
 priv fn brief_text(s:Review) -> str {
     let templates=["Brief","Bug","Review","Timeline"]
-    cueframe.brief(cueframe.Request {op:"brief",capture:s.doc.clone(),path:if s.paths {s.root.clone()} else {""},
+    cueframe.brief(cueframe.Request {op:"brief",title:s.title.clone(),capture:s.doc.clone(),path:if s.paths {s.root.clone()} else {""},
         template:templates[s.prefs.mode].clone(),narration:s.voice,selected:chosen(s)}).text
 }
 priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:Vec<str>) -> bool needs {ui.WindowHost,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Env} {
@@ -119,6 +121,8 @@ pub fn main() -> u8 {
         let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
         let next=std.sys.Clock.now()
         let retry=next
+        if snapshot && args.contains("--settings") {s.mode=2}
+        if snapshot && args.contains("--edit") {s.edit=true}
         if snapshot && args.contains("--exercise") {
             change(mut s,"only")
             if chosen(s).len()!=1 {return 5}
@@ -159,6 +163,12 @@ pub fn main() -> u8 {
             }
             if s.copy_requested {
                 s.copy_requested=false
+                let old=s.include.clone()
+                let paths=s.paths
+                if s.one {
+                    for i in 0..s.include.len() {s.include[i]=i==s.active}
+                    s.paths=false
+                }
                 s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac {
                     let folder=cueframe.scratch()
                     if folder.is_empty() {"Clipboard unavailable"} else {
@@ -169,6 +179,7 @@ pub fn main() -> u8 {
                         if reply=="copied" {"Copied sheet and brief"} else {"Could not copy selection"}
                     }
                 } else if sh.clipboard_write(brief_text(s)) {"Copied to clipboard"} else {"Clipboard unavailable"}
+                if s.one {s.include=old;s.paths=paths;s.one=false}
                 scene.invalidate()
             }
             if !s.pending.is_empty() {

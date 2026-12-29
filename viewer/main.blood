@@ -10,6 +10,9 @@ pub enum Action {
     Copy
     Job {name:str}
     Query {value:str}
+    Title {value:str}
+    Key {value:str,record:bool}
+    One
     Field {name:str}
     Library {index:u64}
     Cover {box:Mask}
@@ -33,6 +36,8 @@ pub struct Review {
     marks: bool = false
     voice: bool = true
     copy_requested: bool = false
+    one:bool = false
+    edit:bool = false
     notice: str = ""
     prefs:Prefs = Prefs {}
     pending:str = ""
@@ -105,6 +110,9 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
     v.key(.Hotkey(1),ui.Mods {},.Job("record"))
     v.key(.Hotkey(2),ui.Mods {},.Job("quick"))
     v.key(.Hotkey(3),ui.Mods {},.Job("paste"))
+    v.key(.Char(99),ui.Mods {cmd:true,shift:true,opt:true},.One)
+    v.key(.Char(99),ui.Mods {cmd:true,shift:true},.Copy)
+    v.key(.Char(98),ui.Mods {},.Field("compare"))
     v.key(.Left,ui.Mods {},.Back)
     v.key(.Right,ui.Mods {},.Next)
     v.key(.Space,ui.Mods {},.Include)
@@ -122,7 +130,30 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
         v.row("body",ui.Box { h: .Fill,gap: 20.0 }) { mut v =>
             v.col("content",ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
                 v.col("stage",ui.Box { h: .Fill, style: stage,align: .Center,justify: .Center }) { mut v =>
-                    if s.compare && s.active>0 {
+                    if s.edit {
+                        v.col("brief",ui.Box {style:side,w:.Fill,h:.Fill,pad:ui.Insets.all(18.0),gap:12.0}) {mut v =>
+                            v.label_styled("Brief preview",green)
+                            v.field("title","Title",s.title,ui.FieldSpec {style:low}) {move value => .Title(value)}
+                            v.scroll("copy-text",ui.Box {h:.Fill,gap:6.0}) {mut v =>
+                                if ids.is_empty() {v.label_styled("Choose at least one moment.",normal)}
+                                else {
+                                    for line in brief_text(s).lines() {
+                                        let rest=line.clone()
+                                        while rest.len()>88 {
+                                            let end=rest.floor_char_boundary(88)
+                                            let cut=end
+                                            while cut>45 && rest.byte(cut)!=32 {cut-=1}
+                                            if cut>45 {end=cut}
+                                            v.label_styled(rest[0..end],normal)
+                                            rest=rest[end..rest.len()].trim()
+                                        }
+                                        v.label_styled(rest,normal)
+                                    }
+                                }
+                            }
+                            v.button_styled("close-brief","Back to recording",mint,.Field("edit"))
+                        }
+                    } else if s.compare && s.active>0 {
                         let pre=s.photos[s.active-1]
                         let a=std.num.min(394.0/pre.w,385.0/pre.h)
                         let b=std.num.min(394.0/pic.w,385.0/pic.h)
@@ -144,6 +175,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                     v.button_styled("next","Next",low,.Next)
                     v.label_styled("${cueframe.clock(f.t)}   /   ${cueframe.clock(s.doc.durationMs)}",sub)
                     v.label_styled("Frame ${f.index} of ${s.photos.len()}",normal)
+                    v.button_styled("edit",if s.edit {"Review"} else {"Edit brief"},low,.Field("edit"))
                     v.button_styled("play","Play",low,.Job("play"))
                     v.button_styled("compare",if s.compare { "Single" } else { "Compare" },low,.Field("compare"))
                     v.button_styled("include",if s.include[s.active] { "Exclude frame" } else { "Include frame" },low,.Include)
@@ -176,7 +208,14 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
                             v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
                             v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
-                            v.button_styled("key",if s.prefs.alt {"⌃⌥⇧ S / 4 / V"} else {"⌥⇧ S / 4 / V"},low,.Field("alt"))
+                            v.label_styled("Record, screenshot, paste shortcuts",sub)
+                            v.row("keys",ui.Box {gap:6.0,align:.Center}) {mut v =>
+                                v.button_styled("key",if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"},low,.Field("alt"))
+                                v.field("recordKey","Record",s.prefs.record_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:true}}
+                                v.label_styled("4",normal)
+                                v.field("pasteKey","Paste",s.prefs.paste_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:false}}
+                            }
+                            v.button_styled("reset","Reset shortcuts",low,.Field("reset"))
                             v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
                             v.button_styled("permission","Recording permissions",low,.Job("permission"))
                         }
@@ -253,6 +292,19 @@ impl ui.App<Action> for Review {
             .Voice => s.voice = !s.voice,
             .Marks => s.marks = !s.marks,
             .Copy => s.copy_requested = true,
+            .Title {value} => s.title=clip(value,96),
+            .One => {s.copy_requested=true;s.one=true},
+            .Key {value,record} => {
+                let key=std.text.lower(value.trim())
+                if key.is_empty() {
+                    if record {s.prefs.record_key=""} else {s.prefs.paste_key=""}
+                } else if code(key)==999 || key=="m" || key==(if record {s.prefs.paste_key.clone()} else {s.prefs.record_key.clone()}) {
+                    s.notice="Choose a different letter. M is reserved for marking."
+                } else {
+                    if record {s.prefs.record_key=key} else {s.prefs.paste_key=key}
+                    s.pending="prefs"
+                }
+            },
             .Job {name} => s.pending=name.clone(),
             .Query {value} => s.query=value.clone(),
             .Library {index} => {s.entry=index;s.pending="switch"},

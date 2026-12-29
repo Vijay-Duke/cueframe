@@ -80,7 +80,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     if targets>1 {return bad("Choose a single recording target")}
     if !fresh(root) { return bad("Choose a new bundle destination") }
     let input:Vec<str> = [args[0].clone(),fullpath(root),"--ms","$ms"]
-    for name in ["--area","--silent","--iphone","--labels","--recent","--duck"] { if args.contains(name) { input.push(name.clone()) } }
+    for name in ["--area","--silent","--iphone","--labels","--recent","--duck","--switch"] { if args.contains(name) { input.push(name.clone()) } }
     for name in ["--window","--mic","--stop-file","--display","--device","--control"] {
         if args.contains(name) {
             input.push(name.clone())
@@ -94,9 +94,22 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     let output = std.sys.Process.run_status(cmd) ?? return bad("Cannot launch native Blood capture helper")
     if output.status!=(.Code { code:0 }) {
         if output.status==(.Code { code:11 }) {
-            let dir = std.path.join(library(),".Trash")
+            let choice=std.sys.Fs.read_text(std.path.join(root,"unfinished.json.switch")) ?? ""
+            let dir = std.path.join(std.path.parent(root) ?? library(),".Trash")
             std.sys.Fs.make_dir_all(dir) ?? return bad("Cancelled")
             std.sys.Fs.rename(root,std.path.join(dir,"cancelled-${unique()}")) ?? return bad("Cancelled")
+            if args.contains("--switch") && (choice=="--area" || choice=="--window" || choice=="--screen" || choice=="--iphone") {
+                let next:Vec<str> = ["record","--out",root.clone(),"--duration","${ms}ms"]
+                for item in ["--silent","--duck","--labels","--ocr","--clipboard","--auto-send","--no-transcribe","--hex"] {
+                    if args.contains(item) {next.push(item.clone())}
+                }
+                for item in ["--mic","--stop-file","--after","--command"] {
+                    if flag(args,item) is .Some(value) {next.push(item.clone());next.push(value.clone())}
+                }
+                if choice!="--screen" {next.push(choice.clone())}
+                if choice=="--window" {next.push("pick")}
+                return native_capture(next)
+            }
             return bad("Recording cancelled")
         }
         return bad("Capture failed. Check recording authorization or source")
