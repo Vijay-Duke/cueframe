@@ -45,6 +45,8 @@ pub struct Review {
     pinned:bool = false
     paths:bool = false
     compare:bool = false
+    channel:str = ""
+    target_override:u64 = 9
     busy:bool = false
     mac:bool = true
 }
@@ -99,7 +101,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
     let style=v.style(button(s.pinned))
     let target=["Screen","Area","Window","Last area","iPhone"]
     let templates=["Brief","Bug","Review","Timeline"]
-    let matches=cueframe.review(cueframe.Request {op:"review",capture:s.doc.clone(),query:s.query.clone()}).times
+    let matches=cueframe.review(cueframe.Request {op:"review",capture:s.doc.clone(),query:s.query.clone(),mark:if s.marks {1} else {0}}).times
     v.key(.Hotkey(1),ui.Mods {},.Job("record"))
     v.key(.Hotkey(2),ui.Mods {},.Job("quick"))
     v.key(.Hotkey(3),ui.Mods {},.Job("paste"))
@@ -169,6 +171,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                         v.label_styled("Recording",green)
                         if s.mac {
                             v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
+                            v.button_styled("model","Install Parakeet · 137 MB",low,.Job("model"))
                             v.button_styled("input",if s.prefs.device.is_empty() {"Default input"} else {clip(s.prefs.device.split("\t").get_cloned(1) ?? "Input",30)},low,.Job("mic"))
                             v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
                             v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
@@ -178,6 +181,11 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("permission","Recording permissions",low,.Job("permission"))
                         }
                         v.label_styled("Export and storage",green)
+                        v.button_styled("autocrop","Rebuild with activity crop",low,.Job("crop"))
+                        if s.mac {
+                            v.button_styled("login","Toggle launch at login",low,.Job("login"))
+                            v.button_styled("install","Install command-line tool",low,.Job("install"))
+                        }
                         v.button_styled("zoom",if s.prefs.zoom {"Follow activity"} else {"Static crop"},low,.Field("zoom"))
                         v.button_styled("days",if s.prefs.days==0 {"Keep forever"} else {"Keep video ${s.prefs.days} days"},low,.Field("days"))
                         if s.mac {
@@ -202,6 +210,9 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                     v.button_styled("load","Open bundle",low,.Job("open"))
                     v.button_styled("example","Create example",low,.Job("demo"))
                 } else {
+                if !s.query.is_empty() {
+                    v.button_styled("use","Use ${matches.len()} matches",low,.Field("matches"))
+                }
                 v.scroll("frames",ui.Box { h: .Fill,gap: 6.0 }) { mut v =>
                     for i in 0..s.photos.len() {
                         let item = s.doc.keyframes[i]
@@ -219,10 +230,10 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                 v.row("template",ui.Box {gap:8.0}) {mut v =>
                     v.button_styled("template",templates[s.prefs.mode],low,.Field("template"))
                     v.button_styled("paths",if s.paths {"Paths on"} else {"Paths off"},low,.Field("paths"))
-                    v.button_styled("only","Only this",low,.Field("only"))
+                    v.button_styled("only",if chosen(s)==[f.index] {"All frames"} else {"Only this"},low,.Field("only"))
                 }
                 v.button_styled("audio",if s.voice { "Narration included" } else { "Narration hidden" },low,.Voice)
-                v.button_box("copy","Copy brief  ·  ${ids.len()} frames",.Fill,.Fixed(44.0),mint,.Copy)
+                v.button_box("copy","Copy ${if s.mac {"sheet + "} else {""}}brief  ·  ${ids.len()}",.Fill,.Fixed(44.0),mint,.Copy)
                 }
                 }
             }

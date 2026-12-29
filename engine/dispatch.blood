@@ -8,8 +8,16 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
     if op=="record" && flag(args,"--source")==.Some("desktop") && std.os.target_os()==2 {return native_capture(args)}
     if op == "record" && args.contains("--source") { return after_capture(record_command(args),args) }
     if op == "record" || op == "screenshot" { return native_capture(args) }
+    if op=="speech-model" && args.contains("--parakeet") {return model_command(args)}
     if op == "doctor" || op == "devices" || op == "mic" || op == "speech-model" { return apple_call(args) }
     if op == "clean" { return clean_library(args) }
+    if (op=="route" || op=="dev" || op=="send") && args.contains("--project") {
+        if args.contains("--session") {return bad("Choose --session or --project")}
+        let target=project_session(flag(args,"--project") ?? "")
+        if op=="route" || !target.error.is_empty() {return target}
+        args.push("--session")
+        args.push(target.text.clone())
+    }
     if op == "serve" || op == "dev" { return listen(args) }
     if op == "link" { return pairing(args) }
     if op == "route" { return current_route() }
@@ -22,6 +30,7 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
         return create_bundle(root,args)
     }
     if op == "hex" { return hex_session("",args) }
+    if op=="send" && args.contains("--ssh") {return forward(root,args)}
     if op == "send" && args.contains("--clipboard") { return clipboard(root,args.contains("--paste")) }
     if op == "send" { return send_session(root,args,false) }
     if op == "retry" { return retry_jobs() }

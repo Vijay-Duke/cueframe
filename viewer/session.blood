@@ -79,7 +79,7 @@ priv fn swap(mut sh:ui.Window,mut s:Review,path:str) needs {ui.WindowHost,std.sy
     if load(mut sh,path) is .Some(next) {
         for p in s.photos { sh.release_image(p.texture) }
         let prefs=s.prefs.clone()
-        let mac=s.mac;s=next.clone();s.mac=mac
+        let mac=s.mac;let channel=s.channel.clone();s=next.clone();s.mac=mac;s.channel=channel
         s.prefs=prefs
         populate(mut s)
     } else { s.notice="Could not open capture" }
@@ -117,6 +117,14 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         populate(mut s)
         if mac && !bindings(mut sh,s.prefs) { s.notice="Shortcut unavailable. Try the Control modifier in settings." }
     }
+    if job=="install" || job=="login" {
+        let text=pick([job.clone()])
+        s.notice=if text.is_empty() {"Unavailable. Install Cueframe.app in Applications first."} else {text}
+    }
+    if job=="latest" {
+        populate(mut s)
+        if !s.roots.is_empty() {let path=s.roots[0].clone();swap(mut sh,mut s,path)}
+    }
     if job=="repaint" { repaint(mut sh,mut s) }
     if job=="library" { populate(mut s) }
     if job=="switch" { let path=s.roots[s.entry].clone();swap(mut sh,mut s,path) }
@@ -152,7 +160,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         let path=std.path.join(s.root,file)
         if !cueframe.file(path) { s.notice="Media unavailable";return [] }
         if mac { let _ = request("/usr/bin/open",if job=="play" { [path] } else { ["-R",path] }) }
-        else { let _ = cueframe.launch("explorer.exe",[if job=="play" { path } else { s.root.clone() }],"","") }
+        else { let _ = cueframe.launch(if std.os.target_os()==2 {"explorer.exe"} else {"xdg-open"},[if job=="play" { path } else { s.root.clone() }],"","") }
     }
     if job=="import" || job=="open" {
         let path = if mac { pick([if job=="open" { "folder" } else { "open" }]) } else { s.query.clone() }
@@ -160,10 +168,12 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if job=="open" { swap(mut sh,mut s,path);return [] }
         return ["import",path,"--out",dest]
     }
+    if job=="model" {return ["speech-model","--parakeet","--install"]}
     if job=="record" || job=="still" || job=="quick" {
-        if !mac { return ["record",dest,"--source","desktop","--duration","15"] }
+        if !mac { return ["record",dest,"--source",if std.os.target_os()==2 {"desktop"} else {"x11"},"--duration","15"] }
         let args:Vec<str> = [if job=="record" { "record" } else { "screenshot" },"--out",dest,"--duration","7200"]
-        let target=if job=="quick" { 1 } else { s.prefs.target }
+        let target=if job=="quick" { 1 } else if s.target_override<=4 {s.target_override} else { s.prefs.target }
+        s.target_override=9
         if target==1 { args.push("--area") }
         if target==2 { args.push("--window");args.push("pick") }
         if target==3 { args.push("--recent") }
@@ -188,8 +198,11 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         }
         return share_args(s,out,job=="sheet")
     }
-    if job=="paste" { return ["send",s.root.clone(),"--clipboard","--paste"] }
-    if job=="crop" { return ["autocrop",s.root.clone(),"--margin",s.query.clone(),"--out",dest] }
+    if job=="paste" {
+        let latest=cueframe.library_items(location(s.prefs)).get_cloned(0) ?? return []
+        return ["send",latest,"--clipboard","--paste"]
+    }
+    if job=="crop" { return ["autocrop",s.root.clone(),"--margin",if s.query.is_empty() {"0.16"} else {s.query.clone()},"--out",dest] }
     if job=="demo" { return ["demo","--out",dest] }
     []
 }

@@ -19,6 +19,13 @@ pub fn brief(r: Request) -> ResultData {
         output.push("Bundle: ${r.path}\n")
         if r.selected.is_empty() { output.push("Overview: contact-sheet.png\n") }
     }
+    if r.selected.is_empty() && !c.context.is_empty() {
+        for k in c.context.keys_view() {
+            let value=c.context.get(k) ?? continue
+            output.push("\n- $k · $value")
+        }
+        output.push("\n")
+    }
     let count: u64 = 0
     for f in c.keyframes {
         if !r.selected.is_empty() && !r.selected.contains(f.index) { continue }

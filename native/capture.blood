@@ -101,7 +101,7 @@ pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
     objc.CgRect.new(r.origin.x,main.size.height-r.origin.y-r.size.height,r.size.width,r.size.height)
 }
 
-pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
     let phone=args.contains("--iphone")
     let (session,phone_id)=if phone { mirror(flag(args,"--device")) } else {(0u64,0u64)}
     if phone && phone_id==0 {std.sys.Stdio.eprintln("No matching unlocked iOS device");return 2}
@@ -182,11 +182,21 @@ pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,System,Bridge,objc.BlockRuntime
         return if take_still(filter,config,std.path.join(root,"still.png")) { 0 } else { 6 }
     }
     if !args.contains("--silent") {
+        if !input_access() {std.sys.Stdio.eprintln("Allow microphone access or choose silent recording");return 6}
         set(config,c"setCaptureMicrophone:",1)
-        if args.contains("--mic") { set(config,c"setMicrophoneCaptureDeviceID:",ns(flag(args,"--mic"))) }
+        if args.contains("--mic") {
+            let id=flag(args,"--mic")
+            let available=devices(false)
+            let found=false
+            for device in available {if device.split("\t")[0]==id {found=true}}
+            if found {set(config,c"setMicrophoneCaptureDeviceID:",ns(id))}
+            else {std.sys.Stdio.eprintln("Input unavailable. Using the default microphone.")}
+        }
     }
+    if phone {log.video="recording.mov"}
     let settings = msg(cls(c"SCRecordingOutputConfiguration"),c"new")
-    set(settings,c"setOutputURL:",path_url(std.path.join(root,"recording.mp4")))
+    if phone {set(settings,c"setOutputFileType:",ns("com.apple.quicktime-movie"))}
+    set(settings,c"setOutputURL:",path_url(std.path.join(root,log.video)))
     let delegate = msg(cls(c"NSObject"),c"new")
     let output = Cocoa.pair(msg(cls(c"SCRecordingOutput"),c"alloc"),sel(c"initWithConfiguration:delegate:"),settings,delegate)
     let stream = Cocoa.three(msg(cls(c"SCStream"),c"alloc"),sel(c"initWithFilter:configuration:delegate:"),filter,config,0)

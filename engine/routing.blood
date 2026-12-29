@@ -1,0 +1,110 @@
+namespace cueframe
+
+@derive(std.Json,Copy)
+priv struct RemoteTime {updated:i64=0,archived:Option<i64> = .None}
+@derive(std.Json)
+priv struct Location {directory:str=""}
+@derive(std.Json)
+priv struct Session {
+    id:str
+    parentID:Option<str> = .None
+    directory:str=""
+    location:Option<Location> = .None
+    time:RemoteTime=RemoteTime {}
+}
+@derive(std.Json)
+priv struct Page {data:Vec<Session>}
+pub fn project_session(folder:str) -> ResultData needs {std.sys.Fs,std.sys.Env,http.Client} {
+    if !directory(folder) {return bad("Choose an existing project directory")}
+    let path=fullpath(folder)
+    let options=http.RequestOptions {max_response_bytes:.Some(4194304)}
+    if std.sys.Env.var("OPENCODE_PASSWORD") is .Some(secret) {
+        if !secret.is_empty() {options.headers.push(("Authorization","Basic ${std.enc.base64_str("opencode:$secret",.Standard)}"))}
+    }
+    let port=endpoint()
+    if port==0 || port>65535 {return bad("Invalid port")}
+    let response=http.Client.get("http://127.0.0.1:$port/api/session?parentID=null&limit=100&directory=${percent(path,false)}",options) ?? return bad("Local OpenCode unavailable")
+    if response.status!=200 {return bad("Cannot list project sessions")}
+    let raw=response.text() ?? return bad("No session list")
+    let rows=std.json.decode<Vec<Session>>(raw) ?? (std.json.decode<Page>(raw) ?? return bad("Invalid session list")).data
+    let best=""
+    let updated:i64 = -1
+    for row in rows {
+        if row.parentID.is_some() || row.time.archived.is_some() || row.time.updated<=updated {continue}
+        let dir=if row.location is .Some(loc) {loc.directory.clone()} else {row.directory.clone()}
+        if dir!=path || !destination(Delivery {session:row.id.clone()}).error.is_empty() {continue}
+        updated=row.time.updated
+        best=row.id.clone()
+    }
+    if best.is_empty() {return bad("No active root session for this directory")}
+    done(best)
+}
+
+pub fn safe_host(host:str) -> bool {
+    if host.is_empty() || host.len()>255 || host.split("@").len()>2 {return false}
+    for part in host.split("@") {
+        if part.is_empty() || part.starts_with("-") || part.starts_with(".") || part.ends_with(".") || part.contains("..") {return false}
+        for i in 0..part.len() {
+            let ch=part.byte(i)
+            if !(std.text.is_ascii_alnum(ch) || ch=='-' || ch=='_' || ch=='.') {return false}
+        }
+    }
+    true
+}
+pub fn forward(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env} {
+    let host=flag(args,"--ssh") ?? ""
+    if !safe_host(host) {return bad("Specify an SSH host alias, optionally with a username")}
+    let doc=json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("No manifest")
+    let old=if doc.destination is .Some(d) {d.session.clone()} else {""}
+    let chosen=destination(Delivery {recorded:old,session:flag(args,"--session") ?? "",reroute:args.contains("--reroute")})
+    if !chosen.error.is_empty() {return chosen}
+    if !args.contains("--session") && !args.contains("--recorded") {return bad("Confirm --session or --recorded")}
+    let target="Cueframe/cue-${unique()}.scrawl"
+    if args.contains("--dry-run") {return done("$host:$target → ${chosen.text}")}
+    let dir=scratch()
+    if dir.is_empty() {return bad("Cannot stage files")}
+    defer discard(dir)
+    let contents=std.path.join(dir,"bundle")
+    if !fresh(contents) || !fresh(std.path.join(contents,"frames")) {return bad("Cannot stage bundle")}
+    for f in doc.keyframes {
+        let src=frames_path(root,f.file) ?? return bad("Unsafe frame name")
+        if !copy_file(src,std.path.join(contents,f.file)) {return bad("Cannot stage frame")}
+    }
+    for name in ["contact-sheet.png","summary.md","scrawl.json","recording.mov","recording.mp4","audio.wav","timeline.json"] {
+        let path=std.path.join(root,name)
+        if exists(path) && !copy_file(path,std.path.join(contents,name)) {return bad("Unsafe or unreadable bundle file")}
+    }
+    // Remote shell tokens come exclusively from fixed text, generated names
+    // and IDs validated by destination(). Require preconfigured host keys.
+    let base:Vec<str> = ["-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oConnectTimeout=10"]
+    let init=base.clone()
+    for token in [host.clone(),"umask 077 && mkdir -p Cueframe && mkdir $target"] {init.push(token.clone())}
+    if tool("ssh",init,"").is_none() {return bad("Could not prepare a private folder on the paired host")}
+    let copy=base.clone()
+    for token in ["-r","bundle/.","$host:$target/"] {copy.push(token.clone())}
+    if tool("scp",copy,dir).is_none() {return bad("Copy failed. Inspect $host:$target before retrying")}
+    let submit=base.clone()
+    submit.push(host.clone())
+    submit.push("cueframe send $target --session ${chosen.text} --retry${if args.contains("--reroute") {" --reroute"} else {""}}")
+    let result=tool("ssh",submit,"") ?? return bad("Saved to $host:$target. Remote Cueframe failed to submit")
+    done(result.trim())
+}
+
+pub fn route_capture(root:str,args:Vec<str>,route:Route) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
+    if !route.automatic || !args.contains("--auto-send") {return done(root)}
+    let cancel=std.path.join(root,"cancel-send")
+    std.sys.Stdio.eprintln("Sending to ${route.session} in 5 s. Create $cancel to cancel.")
+    for _i in 0..50 {
+        if exists(cancel) {return done(root)}
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    let current=std.json.decode<Route>(current_route().text) ?? return done(root)
+    if current.origin!=route.origin || current.session!=route.session || !current.automatic {return done(root)}
+    let outcome=send_session(root,["--session",route.session.clone(),"--retry"],false)
+    if !outcome.error.is_empty() {std.sys.Stdio.eprintln(outcome.error)}
+    done(root)
+}
+test "SSH aliases exclude shell syntax and option prefixes" {
+    assert safe_host("alice@agent-12.local")
+    for raw in ["host;echo","-oProxy","@a","a@@b","a:b","x@-v","a/b","a b","a\n"] {assert !safe_host(raw)}
+}

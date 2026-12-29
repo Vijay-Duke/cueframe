@@ -6,6 +6,12 @@ priv fn change(mut s:Review,name:str) {
         "library" => {s.mode=1;s.pending="library";s.query=""},
         "settings" => s.mode=if s.mode==2 {0} else {2},
         "compare" => {s.compare=!s.compare;if s.active==0 && s.photos.len()>1 {s.active=1}},
+        "matches" => {
+            let ids=cueframe.review(cueframe.Request {op:"review",capture:s.doc.clone(),query:s.query.clone(),mark:if s.marks {1} else {0}}).times
+            if ids.is_empty() {s.notice="No matching frames";return}
+            for i in 0..s.photos.len() {s.include[i]=ids.contains(s.doc.keyframes[i].index)}
+            s.active=ids[0]-1
+        },
         "only" => {
             let reset=chosen(s)==[s.doc.keyframes[s.active].index]
             for i in 0..s.include.len() { s.include[i]=reset || i==s.active }
@@ -68,6 +74,9 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
             keep=false
             break
         }
+        let command=read_command(s.channel)
+        if command=="record" || command=="quit" {s.pending="record"}
+        if command=="quit" {keep=false}
         if rec && s.pending=="record" && ms>400 {let _=cueframe.save(stop,"finish");finished=true}
         s.pending=""
     }
@@ -79,7 +88,7 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
         s.notice=(std.sys.Fs.read_text(err) ?? "Action failed").trim()
     } else if cueframe.file(std.path.join(result,"scrawl.json")) {
         swap(mut sh,mut s,result)
-    } else { s.notice="Saved  ·  $result" }
+    } else if !result.is_empty() { s.notice=result.clone() } else {s.notice="Finished"}
     keep
 }
 
@@ -99,6 +108,7 @@ pub fn main() -> u8 {
         let s=load(mut sh,root) ?? load(mut sh,example) ?? return 3
         s.mac=std.os.target_os()==1
         s.prefs=prefs
+        if args.len()==2 && args[0]=="--tray" {s.channel=args[1].clone()}
         if !snapshot {
             populate(mut s)
             if s.mac && !bindings(mut sh,s.prefs) {s.notice="Some shortcuts unavailable. Choose Control in Settings."}
@@ -108,20 +118,70 @@ pub fn main() -> u8 {
         defer scene.close()
         let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
         let next=std.sys.Clock.now()
+        let retry=next
+        if snapshot && args.contains("--exercise") {
+            change(mut s,"only")
+            if chosen(s).len()!=1 {return 5}
+            s.masks.push(Mask {index:s.active,x:0.1,y:0.2,w:0.3,h:0.4})
+            repaint(mut sh,mut s)
+            let params=share_args(s,"${args[2]}.html",false)
+            if !worker(mut s,mut sh,mut scene,params) || !cueframe.file("${args[2]}.html") {std.sys.Stdio.eprintln(s.notice);return 6}
+        }
+        if !snapshot && args.len()<=2 {
+            let dir=location(s.prefs)
+            let items=std.sys.Fs.list(dir) ?? []
+            for item in items {
+                if item.kind!=.Dir || !item.name.ends_with(".scrawl") {continue}
+                let path=std.path.join(dir,item.name)
+                let checkpoint=std.sys.Fs.stat(std.path.join(path,"unfinished.json")) ?? continue
+                if cueframe.stamp()-checkpoint.modified.ns/1000000<30000 || cueframe.file(std.path.join(path,"scrawl.json")) {continue}
+                if !worker(mut s,mut sh,mut scene,["recover",path,"--no-transcribe"]) {return 0}
+                scene.invalidate()
+            }
+        }
         loop {
             let kind=scene.step_host(s,mut sh)
             let _=sh.present(mut scene,kind,true)
             if snapshot {return if sh.screenshot(args[2]) {0} else {4}}
             if !sh.poll_inputs(40,mut events,mut scene,mut s,ui.OutlineText {}) {break}
+            let command=read_command(s.channel)
+            if command=="quit" {break}
+            if !command.is_empty() {
+                if command=="settings" {s.mode=2;sh.set_visible(true)}
+                else if command=="library" {s.mode=1;s.pending="library";sh.set_visible(true)}
+                else if command=="latest" {s.pending="latest";sh.set_visible(true)}
+                else if command=="record" || command=="paste" || command=="quick" {s.pending=command.clone()}
+                else {
+                    let targets=["screen","area","window","recent","phone"]
+                    for i in 0..targets.len() {if targets[i]==command {s.target_override=i;s.pending="record"}}
+                }
+                scene.invalidate()
+            }
             if s.copy_requested {
                 s.copy_requested=false
-                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if sh.clipboard_write(brief_text(s)) {"Copied to clipboard"} else {"Clipboard unavailable"}
+                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac {
+                    let folder=cueframe.scratch()
+                    if folder.is_empty() {"Clipboard unavailable"} else {
+                        let out=std.path.join(folder,"sheet.png")
+                        let info=request(cueframe.sibling("cueframe"),share_args(s,out,true))
+                        let reply=if info.is_empty() {""} else {pick(["clipboard",brief_text(s),out])}
+                        cueframe.discard(folder)
+                        if reply=="copied" {"Copied sheet and brief"} else {"Could not copy selection"}
+                    }
+                } else if sh.clipboard_write(brief_text(s)) {"Copied to clipboard"} else {"Clipboard unavailable"}
                 scene.invalidate()
             }
             if !s.pending.is_empty() {
                 let params=more(mut sh,mut s)
                 if !params.is_empty() && !worker(mut s,mut sh,mut scene,params) {break}
                 scene.invalidate()
+            }
+            if std.sys.Clock.now()>=retry {
+                retry=std.sys.Clock.now()+15000000000
+                let jobs=std.sys.Env.var("CUEFRAME_OUTBOX") ?? std.path.join(cueframe.home(),"Library/Application Support/Cueframe/Outbox")
+                if !(std.sys.Fs.list(jobs) ?? []).is_empty() {
+                    if !worker(mut s,mut sh,mut scene,["retry"]) {break}
+                }
             }
             if std.sys.Clock.now()>=next {
                 next=std.sys.Clock.now()+3600000000000
@@ -132,4 +192,11 @@ pub fn main() -> u8 {
         }
         0
     }
+}
+
+priv fn read_command(path:str) -> str needs {std.sys.Fs} {
+    if path.is_empty() || !cueframe.file(path) {return ""}
+    let op=std.sys.Fs.read_text(path) ?? return ""
+    std.sys.Fs.remove(path) ?? return ""
+    op.trim()
 }

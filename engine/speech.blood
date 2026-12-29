@@ -1,0 +1,80 @@
+namespace cueframe
+
+priv fn models() -> str needs {std.sys.Env} {
+    std.sys.Env.var("CUEFRAME_MODEL_DIR") ?? std.path.join(home(),"Library/Application Support/Cueframe/Speech")
+}
+priv fn engine_dir() -> str {"sherpa-onnx-v2.0.4-osx-arm64-shared"}
+priv fn model_dir() -> str {"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"}
+priv fn recognizer() -> str needs {std.sys.Env} {
+    std.sys.Env.var("CUEFRAME_SHERPA") ?? std.path.join(models(),"${engine_dir()}/bin/sherpa-onnx-offline")
+}
+pub fn ready() -> bool needs {std.sys.Env,std.sys.Fs} {
+    file(recognizer()) && file(std.path.join(models(),"${model_dir()}/tokens.txt")) && file(std.path.join(models(),"${model_dir()}/model.int8.onnx"))
+}
+priv struct Asset {name:str,tag:str,digest:str}
+priv fn install_asset(a:Asset,dir:str) -> bool needs {std.sys.Fs,std.sys.Process,std.sys.Env} {
+    let Asset {name,tag,digest}=a.clone()
+    let target=std.path.join(models(),name)
+    if directory(target) {return true}
+    let archive=std.path.join(dir,"$name.tar.bz2")
+    let url="https://github.com/k2-fsa/sherpa-onnx/releases/download/$tag/$name.tar.bz2"
+    if tool("/usr/bin/curl",["-q","-fsSL","--proto","=https","--proto-redir","=https","--max-filesize","120000000","--retry","2","-o",archive.clone(),url],"").is_none() {return false}
+    let raw=std.sys.Fs.read(archive) ?? return false
+    if std.enc.hex_str(std.crypto.sha256(raw))!=digest {return false}
+    if tool("/usr/bin/tar",["-xjf",archive.clone()],dir).is_none() {return false}
+    std.sys.Fs.rename(std.path.join(dir,name),target) ?? return false
+    true
+}
+pub fn model_command(args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Clock} {
+    if ready() {return done("Parakeet 110M English is ready")}
+    if !args.contains("--install") {return done("Install local English recognition with speech-model --parakeet --install (137 MB)")}
+    if std.os.target_os()!=1 {return bad("Set CUEFRAME_SHERPA and CUEFRAME_MODEL_DIR for this platform")}
+    std.sys.Fs.make_dir_all(models()) ?? return bad("Cannot create model folder")
+    let dir=std.path.join(models(),"staging-${unique()}")
+    if !fresh(dir) {return bad("Cannot stage model files")}
+    defer discard(dir)
+    if !install_asset(Asset {name:engine_dir(),tag:"v2.0.4",digest:"c90764fa60b1a9df34e67e2770a41d1f55e7e412c0f8a38cf43415b5ab8e028e"},dir) ||
+       !install_asset(Asset {name:model_dir(),tag:"asr-models",digest:"17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b"},dir) || !ready() {return bad("Could not download or verify speech assets")}
+    done("Parakeet 110M English is ready")
+}
+@derive(std.Json)
+priv struct Decoded {
+    text:str
+    tokens:Vec<str>
+    timestamps:Vec<f64>
+}
+priv fn assemble(raw:Decoded,limit:u64) -> Transcript {
+    let transcript=Transcript {source:"parakeet-110m-en",text:raw.text.clone()}
+    let words:Vec<Segment> = []
+    for i in 0..std.num.min(raw.tokens.len(),raw.timestamps.len()) {
+        let t=(std.num.clamp(raw.timestamps[i]*1000.0,0.0,limit.to_f64())).to_u64()
+        let item=raw.tokens[i]
+        if item.starts_with(" ") || words.is_empty() {
+            if !words.is_empty() {words[words.len()-1].t1=t}
+            words.push(Segment {text:item.trim(),t0:t,t1:std.num.min(t+200,limit)})
+        } else {
+            let j=words.len()-1
+            words[j].text.push(item)
+            words[j].t1=std.num.min(t+150,limit)
+        }
+    }
+    transcript.words=words.clone()
+    transcript.segments=words
+    transcript
+}
+pub fn parakeet(wav:str,mut doc:Capture) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Process} {
+    if !ready() {return bad("Run speech-model --parakeet --install first")}
+    let dir=std.path.join(models(),model_dir())
+    let reply=tool(recognizer(),["--tokens=$dir/tokens.txt","--nemo-ctc-model=$dir/model.int8.onnx",fullpath(wav)],"") ?? return bad("Recognition failed")
+    let raw=std.json.decode<Decoded>(reply) ?? return bad("Invalid recognition output")
+    doc.transcript=assemble(raw,doc.durationMs)
+    done(doc.transcript.text)
+}
+test "word boundaries preserve apostrophes and timings" {
+    let t=assemble(Decoded {text:"Don't wait.",tokens:[" Don","'","t"," wait","."],timestamps:[0.1,0.15,0.2,0.4,0.6]},700)
+    assert t.words.len()==2
+    assert t.words[0].text=="Don't"
+    assert t.words[0].t1==400
+    assert t.words[1].t1==700
+}
+

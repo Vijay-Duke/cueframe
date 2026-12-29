@@ -1,0 +1,42 @@
+namespace apple
+
+extern service Permissions {
+    fn request(api:u64,selector:u64,media:u64,block:objc.OnceBlock<fn(u64) -> ()>) = "objc_msgSend"
+}
+pub fn input_access() -> bool needs {Cocoa,Permissions,Bridge,objc.BlockRuntime} {
+    let device=cls(c"AVCaptureDevice")
+    let audio=ns("soun")
+    if arg(device,c"authorizationStatusForMediaType:",audio)==0 {
+        let sem=Bridge.semaphore(0)
+        let cb=Bridge.finish { _value => let _=Bridge.signal(sem) }
+        defer objc.once_block_release(move cb)
+        Permissions.request(device,sel(c"requestAccessForMediaType:completionHandler:"),audio,cb)
+        if !await_result(sem) {return false}
+    }
+    arg(device,c"authorizationStatusForMediaType:",audio)==3
+}
+pub fn setting(op:str) -> u8 needs {Cocoa,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Stdio} {
+    let exe=std.sys.Process.self_path() ?? return 1
+    if !exe.contains(".app/Contents/MacOS/") {return 1}
+    if op=="install" {
+        let dir=std.path.join(std.sys.Env.var("HOME") ?? return 2,".local/bin")
+        std.sys.Fs.make_dir_all(dir) ?? return 3
+        let to=std.path.join(dir,"cueframe")
+        let source=std.path.join(std.path.parent(exe) ?? return 4,"cueframe")
+        if std.sys.Fs.exists(to) ?? true {
+            std.sys.Stdio.write_out("Existing command left in place at $to") ?? return 5
+            return 0
+        }
+        std.sys.Fs.symlink(source,to) ?? return 6
+        std.sys.Stdio.write_out("Installed to $to") ?? return 7
+        return 0
+    }
+    let service=msg(cls(c"SMAppService"),c"mainAppService")
+    if service==0 {return 8}
+    let enabled=msg(service,c"status")==1
+    let selector=if enabled {c"unregisterAndReturnError:"} else {c"registerAndReturnError:"}
+    if arg(service,selector,0)&1==0 {return 9}
+    std.sys.Stdio.write_out(if enabled {"Launch at login off"} else {"Launch at login requested. Check Login Items in System Settings."}) ?? return 10
+    0
+}
+

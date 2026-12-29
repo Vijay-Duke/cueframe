@@ -115,9 +115,24 @@ pub fn materialize(root:str,mut c:Capture,args:Vec<str>) -> ResultData needs {st
     let sheet = canvas(count)
     let full = if display { canvas(count) } else { blank(1,1) }
     for i in 0..count {
-        let f = c.keyframes[i]
+        let f = c.keyframes[i].clone()
         let name = "frame-${two(i+1)}.png"
         let img = frame_at(src,c,f.t,std.path.join(staging,name)) ?? return bad("Cannot extract frame ${i+1}")
+        if args.contains("--ocr") {
+            for mark in mut c.marks {
+                if mark.frame!=f.file || mark.boxNorm.len()!=4 || mark.strokes.is_empty() || mark.description.contains(" on ") {continue}
+                let b=mark.boxNorm.clone()
+                let box:Vec<f64> = [std.num.max(0.0,b[0]-0.045),std.num.max(0.0,b[1]-0.02),std.num.min(1.0,b[2]+0.045),std.num.min(1.0,b[3]+0.02)]
+                let roi=crop_image(img,box)
+                let input=std.path.join(staging,"region.png")
+                if !png(roi,input) {continue}
+                let raw=tool("tesseract",[input,"stdout","--psm","6"],"") ?? continue
+                let words=raw.replace("\n"," ").trim()
+                if words.is_empty() || words.len()>140 {continue}
+                mark.description.push(" · $words")
+                c.keyframes[i].event.push(" · $words")
+            }
+        }
         for e in c.events {
             if (e.kind == "click" || e.kind == "drag") && distance(f.t,std.num.max(e.t,e.t1)) <= 500 { click(mut img,e) }
         }
@@ -194,6 +209,9 @@ pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,st
     doc.durationMs = info.length
     doc.target.frame.width = info.w.to_f64()
     doc.target.frame.height = info.h.to_f64()
+    if recover && doc.source=="iphone" && doc.video=="recording.mov" {
+        doc.device=Device {name:"iPhone",capture:"mirror",width:info.w,height:info.h}
+    }
     if op == "import" {
         let sidecar = if src.len() > 4 { "${src[0..src.floor_char_boundary(src.len()-4)]}.json" } else { "" }
         let tl = flag(args,"--timeline") ?? sidecar
@@ -211,7 +229,7 @@ pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,st
     }
     if op != "demo" && doc.scenes.is_empty() { doc.scenes = scene_times(fullpath(src),info.length) }
     if info.sound && !args.contains("--no-transcribe") {
-        if args.contains("--hex") || args.contains("--command") || args.contains("--transcribe") || std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_some() {
+        if args.contains("--parakeet") || args.contains("--hex") || args.contains("--command") || args.contains("--transcribe") || std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_some() {
             let _ = transcribe(dst,mut doc,args)
         }
         let audio = std.path.join(dst,"audio.wav")

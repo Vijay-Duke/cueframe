@@ -24,3 +24,18 @@ jobs:
         with:
           name: cueframe-viewer-Windows
           path: build/cueframe-viewer.exe
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test on Linux
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev libvulkan-dev libx11-dev libegl-dev
+          python3 scripts/viewer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cueframe-viewer-Linux
+          path: build/cueframe-viewer

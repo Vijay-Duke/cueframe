@@ -1,0 +1,108 @@
+namespace apple
+
+extern service Tray {
+    fn new_class(parent:u64,name:std.ffi.CStr,extra:u64) -> u64 = "objc_allocateClassPair"
+    fn register_class(cls:u64) = "objc_registerClassPair"
+    fn add(cls:u64,name:u64,impl:u64,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @objc_block("repeatable") fn callback(f:(u64,u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64,u64) -> ()>
+    fn action(block:objc.ObjcBlock<fn(u64,u64) -> ()>) -> u64 = "imp_implementationWithBlock"
+    fn handler(block:objc.ObjcBlock<fn(u64,u64,u64) -> ()>) -> u64 = "imp_implementationWithBlock"
+}
+priv fn item(menu:u64,target:u64,title:str,op:str) needs {Cocoa} {
+    let row=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns(title),sel(c"onCommand:"),ns(""))
+    set(row,c"setTarget:",target)
+    set(row,c"setRepresentedObject:",ns(op))
+}
+priv fn url_op(url:str) -> str {
+    match url {
+        "cueframe://record" => "record",
+        "cueframe://screen" => "screen",
+        "cueframe://area" => "area",
+        "cueframe://window" => "window",
+        "cueframe://iphone" => "phone",
+        "cueframe://screenshot" => "quick",
+        "cueframe://library" => "library",
+        "cueframe://settings" => "settings",
+        "cueframe://latest" => "latest",
+        _ => "",
+    }
+}
+pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let base=std.path.join(std.sys.temp_dir(),"cue-panel-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
+    std.sys.Fs.create_dir_mode(base,448) ?? return 2
+    defer std.sys.Fs.remove_tree(base) ?? ()
+    let channel=std.path.join(base,"command")
+    let mailbox=msg(cls(c"NSMutableArray"),c"new")
+    let owner=Tray.new_class(cls(c"NSObject"),c"CueframeMenuTarget",0)
+    if owner==0 {return 3}
+    let callback=Services.results { _self,sender =>
+        set(mailbox,c"addObject:",msg(sender,c"representedObject"))
+    }
+    defer objc.block_release(move callback)
+    let link=Tray.callback { _self,evt,_reply =>
+        let value=string(msg(arg(evt,c"paramDescriptorForKeyword:",0x2d2d2d2d),c"stringValue"))
+        let op=url_op(value)
+        if !op.is_empty() {set(mailbox,c"addObject:",ns("url-$op"))}
+    }
+    defer objc.block_release(move link)
+    if !Tray.add(owner,sel(c"onCommand:"),Tray.action(callback),c"v@:@") ||
+       !Tray.add(owner,sel(c"onLink:reply:"),Tray.handler(link),c"v@:@@") {return 4}
+    Tray.register_class(owner)
+    let target=msg(owner,c"new")
+    let manager=msg(cls(c"NSAppleEventManager"),c"sharedAppleEventManager")
+    let _=Cocoa.four(manager,sel(c"setEventHandler:andSelector:forEventClass:andEventID:"),target,sel(c"onLink:reply:"),0x4755524c,0x4755524c)
+    let _=msg(app,c"finishLaunching")
+    let bar=msg(cls(c"NSStatusBar"),c"systemStatusBar")
+    let entry=Cocoa.real(bar,sel(c"statusItemWithLength:"),-1.0)
+    set(msg(entry,c"button"),c"setTitle:",ns("◉ Cue"))
+    let menu=msg(cls(c"NSMenu"),c"new")
+    item(menu,target,"Record or finish","record")
+    item(menu,target,"Record area…","area")
+    item(menu,target,"Record window…","window")
+    item(menu,target,"Record screen","screen")
+    item(menu,target,"Record iPhone","phone")
+    item(menu,target,"Take area screenshot…","quick")
+    set(menu,c"addItem:",msg(cls(c"NSMenuItem"),c"separatorItem"))
+    item(menu,target,"Open latest","latest")
+    item(menu,target,"Paste latest","paste")
+    item(menu,target,"Library","library")
+    item(menu,target,"Settings…","settings")
+    item(menu,target,"Quit Cueframe","quit")
+    set(entry,c"setMenu:",menu)
+    if check {
+        set(target,c"onCommand:",arg(menu,c"itemAtIndex:",3))
+        return if string(msg(mailbox,c"firstObject"))=="screen" {0} else {5}
+    }
+    let bin=std.path.parent(std.sys.Process.self_path() ?? return 6) ?? return 6
+    let cmd=std.sys.command(std.path.join(bin,"cueframe-viewer"))
+    cmd.args=["--tray",channel.clone()]
+    let worker=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true}) ?? return 7
+    loop {
+        if (std.sys.IoChild.try_wait(mut worker) ?? break).is_some() {break}
+        let pool=msg(cls(c"NSAutoreleasePool"),c"new")
+        defer {let _=msg(pool,c"drain")}
+        let date=Cocoa.real(cls(c"NSDate"),sel(c"dateWithTimeIntervalSinceNow:"),0.12)
+        let event=Cocoa.four(app,sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),18446744073709551615,date,ns("kCFRunLoopDefaultMode"),1)
+        if event!=0 {set(app,c"sendEvent:",event)}
+        if msg(mailbox,c"count")==0 || (std.sys.Fs.exists(channel) ?? true) {continue}
+        let op=string(msg(mailbox,c"firstObject"))
+        set(mailbox,c"removeObjectAtIndex:",0)
+        if op.starts_with("url-") {
+            op=op[4..op.len()].clone()
+            let prompt=msg(cls(c"NSAlert"),c"new")
+            set(prompt,c"setMessageText:",ns("Allow this link to open Cueframe ($op)?"))
+            set(prompt,c"addButtonWithTitle:",ns("Cancel"))
+            set(prompt,c"addButtonWithTitle:",ns("Continue"))
+            set(app,c"activateIgnoringOtherApps:",1)
+            if msg(prompt,c"runModal")!=1001 {continue}
+        }
+        std.sys.Fs.write_atomic(channel,op) ?? break
+    }
+    let result=std.sys.IoChild.wait(move worker) ?? return 8
+    if result==(.Code {code:0}) {0} else {9}
+}
+test "deep links are an allowlist, never arbitrary commands" {
+    assert url_op("cueframe://record")=="record"
+    assert url_op("cueframe://record?after=malicious").is_empty()
+    assert url_op("cueframe://send").is_empty()
+}

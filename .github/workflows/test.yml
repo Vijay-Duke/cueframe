@@ -40,6 +40,7 @@ jobs:
         run: |
           brew install ffmpeg qrencode
           scripts/build.sh
+          (cd native && ../scripts/blood test)
           python3 tests/integration.py
       - uses: actions/upload-artifact@v4
         with:

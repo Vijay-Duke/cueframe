@@ -5,7 +5,9 @@
 <key>CFBundleName</key><string>Cueframe</string>
 <key>CFBundleIconFile</key><string>Cueframe</string>
 <key>CFBundleIdentifier</key><string>io.github.vijay-duke.cueframe</string>
-<key>CFBundleExecutable</key><string>cueframe-viewer</string>
+<key>CFBundleExecutable</key><string>cueframe-apple</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>cueframe</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>CFBundleVersion</key><string>2</string>

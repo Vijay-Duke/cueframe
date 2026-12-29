@@ -181,9 +181,16 @@ pub fn transcribe(root:str,mut doc:Capture,args:Vec<str>) -> ResultData needs {s
         if !ff(["-protocol_whitelist","file,pipe","-i",src,"-vn","-ar","16000","-ac","1",fullpath(wav)],"") { return bad("Cannot extract mono audio") }
     }
     doc.audio = "audio.wav"
+    if args.contains("--parakeet") || (ready() && args.contains("--transcribe") && !args.contains("--command") && !args.contains("--hex") && !args.contains("--apple") && std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_none()) {return parakeet(wav,mut doc)}
     if args.contains("--hex") {
         let h = hex_session(wav,args)
-        if !h.error.is_empty() { return h }
+        if !h.error.is_empty() {
+            if std.os.target_os()!=1 || !args.contains("--transcribe") {return h}
+            let raw=tool(apple_path(),["speech",fullpath(wav)],"") ?? return h
+            doc.transcript=std.json.decode<Transcript>(raw) ?? return h
+            doc.transcript.words=doc.transcript.segments.clone()
+            return done(root)
+        }
         doc.transcript = std.json.decode<Transcript>(h.text) ?? return bad("Invalid response")
         let words = doc.transcript.text.split(" ")
         for i in 0..words.len() {
@@ -194,6 +201,7 @@ pub fn transcribe(root:str,mut doc:Capture,args:Vec<str>) -> ResultData needs {s
         if path.is_empty() && std.os.target_os()==1 {
             let raw = tool(apple_path(),["speech",fullpath(wav)],"") ?? return bad("Check on-device speech access and language support")
             doc.transcript=std.json.decode<Transcript>(raw) ?? return bad("Apple Speech returned invalid words")
+            doc.transcript.words=doc.transcript.segments.clone()
             return done(root)
         }
         if !file(path) || !(path.starts_with("/") || path.contains(":\\")) { return bad("Configure a local speech executable or use --hex") }

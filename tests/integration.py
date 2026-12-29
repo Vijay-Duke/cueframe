@@ -171,6 +171,81 @@ class Integration(unittest.TestCase):
         cue("compress-phone",self.root,ok=False)
 
 
+    def test_project(self):
+        directory = str(self.d.resolve())
+        visits = []
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self):
+                visits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"data":[
+                    {"id":"ses_other","directory":"/wrong","time":{"updated":10}},
+                    {"id":"ses_child","directory":directory,"parentID":"parent","time":{"updated":9}},
+                    {"id":"ses_archived","directory":directory,"time":{"updated":8,"archived":9}},
+                    {"id":"ses_last","location":{"directory":directory},"time":{"updated":4}},
+                    {"id":"ses_old","directory":directory,"time":{"updated":1}},
+                ]}).encode())
+            def log_message(self,*a): pass
+        with HTTPServer(("127.0.0.1",0),Api) as api, patch.dict(os.environ,CUEFRAME_OPENCODE_PORT=str(api.server_port),OPENCODE_PASSWORD=""):
+            threading.Thread(target=api.serve_forever,daemon=True).start()
+            try:
+                self.assertEqual(cue("route","--project",directory),"ses_last")
+                self.assertIn("%20",visits[0])
+                self.assertEqual(json.loads(cue("send",self.root,"--project",directory,"--dry-run"))["delivery"],"queue")
+            finally:
+                api.shutdown()
+
+    def test_ssh_delivery(self):
+        stub = self.d / "programs"
+        stub.mkdir()
+        log = self.d/"ssh-args"
+        for name in ("ssh","scp"):
+            script = stub/name
+            script.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_LOG"\n'
+                + ('test -s bundle/scrawl.json && test -s bundle/frames/frame-01.png && test ! -e bundle/unrelated\n' if name=="scp" else 'echo OK\n'))
+            script.chmod(0o700)
+        sample = self.d/"ssh bundle.scrawl"
+        shutil.copytree(self.root,sample)
+        (sample/"unrelated").write_text("private")
+        with patch.dict(os.environ,PATH=str(stub)+os.pathsep+os.environ["PATH"],TEST_LOG=str(log)):
+            args = ["send",sample,"--session","ses_remote","--ssh"]
+            cue(*args,"-oBad",ok=False)
+            cue(*args,"bad host",ok=False)
+            cue(*args,"user@my-agent","--dry-run")
+            self.assertFalse(log.exists())
+            self.assertEqual(cue(*args,"user@my-agent"),"OK")
+        rows=log.read_text().splitlines()
+        self.assertEqual(len(rows),3)
+        self.assertIn("StrictHostKeyChecking=yes",rows[0])
+        self.assertIn("bundle/.",rows[1])
+        self.assertIn("--session ses_remote",rows[2])
+
+    def test_hook(self):
+        hook=self.d/"on capture"
+        hook.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$TEST_LOG"\n')
+        hook.chmod(0o700)
+        path=self.d/"hook.scrawl"
+        log=self.d/"hook.log"
+        with patch.dict(os.environ,TEST_LOG=str(log)):
+            cue("record",path,"--source","test","--duration",2,"--after",hook)
+        self.assertEqual(log.read_text().splitlines(),[str(path.resolve())])
+        cue("record","--area","--window","999","--silent",ok=False)
+
+    def test_studio(self):
+        viewer=APP.parent/"cueframe-viewer"
+        snap=self.d/"exercise.png"
+        run(viewer,self.root,"--snapshot",snap,"--exercise")
+        self.assertGreater(png(snap)[0],1000)
+        report=Path(str(snap)+".html").read_text()
+        self.assertEqual(report.count("data:image/png"),1)
+        self.assertNotIn("Open Invite teammates.",report)
+
+    @unittest.skipUnless(os.name=="posix" and os.uname().sysname=="Darwin","Apple service")
+    def test_tray(self):
+        run(APP.parent/"cueframe-apple","tray-check")
+
+
     def test_delivery(self):
         dest = self.d/"delivery.scrawl"
         shutil.copytree(self.root,dest)

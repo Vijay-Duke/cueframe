@@ -101,10 +101,14 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
         }
         return bad("Capture failed. Check recording authorization or source")
     }
+    let candidate=current_route()
     if args[0]=="screenshot" { return after_capture(still_bundle(root),args) }
     let options:Vec<str> = ["recover",root.clone()]
     if !args.contains("--silent") { options.push("--transcribe") }
     for a in args { options.push(a.clone()) }
-    after_capture(create_bundle(root,options),args)
+    let result=after_capture(create_bundle(root,options),args)
+    if !result.error.is_empty() || !args.contains("--auto-send") {return result}
+    let dest=std.json.decode<Route>(candidate.text) ?? return result
+    route_capture(root,args,dest)
 }
 
