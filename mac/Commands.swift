@@ -15,9 +15,11 @@ let help = """
       cueframe export BUNDLE --out FILE [--zoom] [--size N] [--fps N] [--hevc]
                       [--crop auto|full|x,y,w,h] [--no-ink] [--no-clicks]
       cueframe report BUNDLE --out FILE.html [--select 1,3] [--no-narration]
+      Optional --cover FRAME,x,y,width,height uses fractions from the top left.
+      Add --sheet for PNG output instead of HTML.
       cueframe autocrop BUNDLE [--margin 0.2] [--out PATH] [--full]
       cueframe reprocess BUNDLE [--out PATH] [--transcribe]
-      cueframe retranscribe BUNDLE [--command /path/to/transcriber]
+      cueframe retranscribe BUNDLE [--command /path/to/transcriber | --hex]
       cueframe recover BUNDLE                     Complete an interrupted capture
       cueframe send BUNDLE --clipboard            Copy the brief and contact sheet
       cueframe send BUNDLE --session ID [--dry-run] [--retry] [--reroute]
@@ -29,7 +31,7 @@ let help = """
       cueframe serve [--port 47777] [--transcribe]
       cueframe link --scheme NAME --url BASE [--qr FILE.png]
 
-    With Scrawl installed: serve --usb, route, hex, remote delivery with --scrawl, autocrop --serve.
+    With Scrawl installed: serve --usb, route, remote delivery with --scrawl, autocrop --serve.
     BUNDLE can be latest. Times accept M:SS, fractional seconds and milliseconds.
     """
 
@@ -110,7 +112,8 @@ func reprocess(_ root: URL, _ input: Object, _ out: String?, _ args: [String]) a
         doc[field] = name
     }
     if args.contains("--transcribe") {
-        doc = try await transcribe(dest, doc, command: option("--command", in: args))
+        doc = try await transcribe(
+            dest, doc, command: option("--command", in: args), hex: args.contains("--hex"))
     }
     guard let margin = Double(option("--margin", in: args) ?? "0.16"), (0...0.5).contains(margin) else {
         throw HelperError("Margin must be between 0 and 0.5.")
@@ -278,7 +281,8 @@ func cli(_ args: [String]) async throws {
                             "id": $0.uniqueID, "name": $0.localizedName,
                             "selected": $0.uniqueID
                                 == (prefs.string(forKey: "mic")
-                                    ?? AVCaptureDevice.default(for: .audio)?.uniqueID),
+                                    ?? AVCaptureDevice.default(for: .audio)?.uniqueID)
+                                ,
                         ] as Object
                     })
                 last = names
@@ -316,7 +320,10 @@ func cli(_ args: [String]) async throws {
             Int(option("--days", in: args) ?? "") ?? prefs.integer(forKey: "days"), args.contains("--dry-run"))
     case "serve" where !args.contains("--usb") && !args.contains("--scrawl"): try await serve(args)
     case "link" where args.contains("--url") && !args.contains("--scrawl"): try setupLink(args)
-    case "serve", "route", "link", "hex", "lab", "tune", "fixture", "capture-sim", "autocrop-eval", "windows",
+    case "hex":
+        let api = try await Hex.connect()
+        emit(["ready": api.ready, "model": api.model ?? ""])
+    case "serve", "route", "link", "lab", "tune", "fixture", "capture-sim", "autocrop-eval", "windows",
         "sck-probe":
         try compatibility(args.filter { $0 != "--scrawl" })
     case "send" where args.contains("--scrawl"), "autocrop" where args.contains("--serve"):
@@ -346,10 +353,31 @@ func cli(_ args: [String]) async throws {
             } else if args.contains("--select") {
                 throw HelperError("Specify frame numbers.")
             }
+            var masks = [Int: [CGRect]]()
+            for i in args.indices where args[i] == "--cover" {
+                let parts =
+                    i + 1 < args.count
+                    ? args[i + 1].split(separator: ",", omittingEmptySubsequences: false) : []
+                let nums = parts.dropFirst().compactMap { Double($0) }
+                guard parts.count == 5, let n = Int(parts[0]), selection.contains(n), nums.count == 4,
+                    nums.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }),
+                    nums[2] > 0, nums[3] > 0, nums[0] + nums[2] <= 1, nums[1] + nums[3] <= 1
+                else {
+                    throw HelperError(
+                        "Use --cover FRAME,x,y,width,height for a selected frame with fractions in 0…1.")
+                }
+                masks[n, default: []].append(CGRect(x: nums[0], y: nums[1], width: nums[2], height: nums[3]))
+            }
+            if args.contains("--sheet") {
+                let data = try selectedSheet(root, doc, selection, masks)
+                try data.write(to: URL(fileURLWithPath: output), options: .withoutOverwriting)
+                print(output)
+                return
+            }
             try share(
                 root, doc, URL(fileURLWithPath: output), selected: selection,
                 title: option("--title", in: args) ?? "Capture highlights",
-                voice: !args.contains("--no-narration"))
+                voice: !args.contains("--no-narration"), masks: masks)
             print(output)
         case "inspect":
             if args.contains("--json") {
@@ -373,7 +401,8 @@ func cli(_ args: [String]) async throws {
             print(dest.path)
         case "reprocess", "autocrop": print(try await reprocess(root, doc, output, args).path)
         case "retranscribe":
-            let revised = try await transcribe(root, doc, command: option("--command", in: args))
+            let revised = try await transcribe(
+                root, doc, command: option("--command", in: args), hex: args.contains("--hex"))
             _ = try finish(root, revised)
             print(root.path)
         default: throw HelperError("Unknown command. Run cueframe --help.")

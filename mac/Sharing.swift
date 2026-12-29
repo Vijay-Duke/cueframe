@@ -2,6 +2,33 @@ import ImageIO
 import SwiftUI
 
 // Read decoded pixels instead of forwarding the original file or its metadata.
+func covered(_ url: URL, _ frame: Object, _ masks: [Int: [CGRect]]) throws -> CGImage {
+    let file = try url.child(frame.str("file"))
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+        let raw = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw HelperError("Cannot read selected image.") }
+    let pixels = try bitmap(raw.width, raw.height) { ctx in
+        drawImage(ctx, raw, CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
+        ctx.setFillColor(NSColor.black.cgColor)
+        for rect in masks[frame.int("index")] ?? [] {
+            let scale = CGAffineTransform(scaleX: CGFloat(raw.width), y: CGFloat(raw.height))
+            ctx.fill(rect.applying(scale).integral)
+        }
+    }
+    return pixels
+}
+
+func selectedSheet(_ url: URL, _ doc: Object, _ selected: Set<Int>, _ masks: [Int: [CGRect]]) throws -> Data {
+    let frames = doc.rows("keyframes").filter { selected.contains($0.int("index")) }
+    guard !frames.isEmpty, frames.count <= 24 else { throw HelperError("Choose 1–24 moments.") }
+    let images = try frames.map { try covered(url, $0, masks) }
+    let sheet = try contactSheet(images, numbers: frames.map { $0.int("index") })
+    guard let data = NSBitmapImageRep(cgImage: sheet).representation(using: .png, properties: [:]) else {
+        throw HelperError("Cannot create contact sheet.")
+    }
+    return data
+}
+
 func share(
     _ url: URL, _ doc: Object, _ dest: URL, selected: Set<Int>, title: String, voice: Bool,
     masks: [Int: [CGRect]] = [:]
@@ -9,18 +36,7 @@ func share(
     guard !dest.exists else { throw HelperError("Choose a new report name.") }
     var images = [String]()
     for frame in doc.rows("keyframes") where selected.contains(frame.int("index")) {
-        let file = try url.child(frame.str("file"))
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-            let raw = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw HelperError("Cannot read selected image.") }
-        let pixels = try bitmap(raw.width, raw.height) { ctx in
-            drawImage(ctx, raw, CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
-            ctx.setFillColor(NSColor.black.cgColor)
-            for rect in masks[frame.int("index")] ?? [] {
-                let scale = CGAffineTransform(scaleX: CGFloat(raw.width), y: CGFloat(raw.height))
-                ctx.fill(rect.applying(scale).integral)
-            }
-        }
+        let pixels = try covered(url, frame, masks)
         guard let data = NSBitmapImageRep(cgImage: pixels).representation(using: .png, properties: [:]) else {
             throw HelperError("Cannot encode frame.")
         }
@@ -45,7 +61,7 @@ struct MaskEditor: View {
                 Button("Done") { s.masking = false }.keyboardShortcut(.defaultAction)
             }
             Text(
-                "Drag a box over sensitive pixels. Covers apply only to this frame in the HTML report. Review the captions and other frames separately."
+                "Drag a box over sensitive pixels. Covers apply to this frame in the HTML report and selected contact sheet only. Review the captions and other frames separately."
             ).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             Picture(url: s.image(s.current)).overlay {
                 GeometryReader { geo in
@@ -89,7 +105,7 @@ extension Studio {
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         let data = doc
         let keep = selected
-        let name = title
+        let name = sharingTitle
         let voice = narration
         let boxes = masks
         work("Building offline report…") {

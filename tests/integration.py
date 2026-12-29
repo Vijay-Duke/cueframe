@@ -226,6 +226,62 @@ class Integration(unittest.TestCase):
         self.assertEqual(len(images),2)
         self.assertTrue(all(base64.b64decode(x).startswith(b"\x89PNG") for x in images))
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "requires FFmpeg")
+    def test_covers(self):
+        output = self.d/"masked.html"
+        cue("report",self.root,"--select","3","--cover","3,0.1,0.1,0.3,0.2","--out",output)
+        data = base64.b64decode(re.search('data:image/png;base64,([^"]+)', output.read_text())[1])
+        def sample(y):
+            return subprocess.check_output(["ffmpeg","-loglevel","error","-i","pipe:0","-vf",f"crop=4:4:iw*0.2:ih*{y}","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],input=data)
+        self.assertFalse(any(sample(0.2)))
+        output = self.d/"selected.png"
+        cue("report",self.root,"--sheet","--select","3","--cover","3,0,0,1,1","--out",output)
+        self.assertEqual(png(output),(720,580))
+        data = output.read_bytes()
+        self.assertFalse(any(sample(0.5)))
+        data = base64.b64decode(re.search('data:image/png;base64,([^"]+)', (self.d/"masked.html").read_text())[1])
+        self.assertTrue(any(sample(0.8)))
+        for box in ["4,0,0,1,1","3,0,0,0,1","3,0.2,0.2,0.9,0.9","3,nan,0,1,1"]:
+            cue("report",self.root,"--select","3","--cover",box,"--out",self.d/"invalid-cover.html",ok=False)
+        self.assertFalse((self.d/"invalid-cover.html").exists())
+
+    def test_local_hex(self):
+        import wave
+        target = self.d / "hex.scrawl"
+        shutil.copytree(self.root, target)
+        with wave.open(str(target/"audio.wav"),'wb') as wav:
+            wav.setparams((1,2,16000,0,'NONE',''))
+            wav.writeframes(b'\x00\x00'*16000)
+        receipts = []
+        class Local(BaseHTTPRequestHandler):
+            def log_message(self,*args): pass
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer sample":
+                    self.send_error(401)
+                    return
+                if self.path == "/models":
+                    reply = [{"id":"bad","installed":True},{"id":"parakeet_v3","installed":True,"verified":True}]
+                elif self.path == "/health":
+                    reply = {"apiVersion":"2"}
+                else:
+                    receipts.append((self.path,self.rfile.read(int(self.headers["Content-Length"]))[:4]))
+                    reply = {"transcript":"Testing local audio"}
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(reply).encode())
+            do_POST = do_GET
+        with HTTPServer(("127.0.0.1",0),Local) as srv, patch.dict(os.environ,HEX_APPLICATION_SUPPORT_DIR=str(self.d)):
+            threading.Thread(target=srv.serve_forever,daemon=True).start()
+            try:
+                (self.d/"local-api.json").write_text(json.dumps({"apiVersion":"2","token":"sample","port":srv.server_port}))
+                self.assertEqual(json.loads(cue("hex","status"))["model"],"parakeet_v3")
+                cue("retranscribe",target,"--hex")
+                self.assertEqual(manifest(target)["transcript"]["source"],"hex:parakeet_v3")
+                self.assertEqual(receipts,[("/transcriptions?model=parakeet_v3&language=en",b"RIFF")])
+            finally:
+                srv.shutdown()
+
+
     def test_recovery(self):
         path = self.d/"recovered.scrawl"
         path.mkdir()

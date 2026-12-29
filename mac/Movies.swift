@@ -17,7 +17,7 @@ func process(_ executable: URL, _ args: [String]) throws -> Data {
     return data
 }
 
-func transcribe(_ url: URL, _ input: Object, command: String? = nil) async throws -> Object {
+func transcribe(_ url: URL, _ input: Object, command: String? = nil, hex: Bool = false) async throws -> Object {
     var doc = input
     let wav = try url.child("audio.wav")
     if !wav.exists {
@@ -27,7 +27,9 @@ func transcribe(_ url: URL, _ input: Object, command: String? = nil) async throw
     }
     doc["audio"] = "audio.wav"
     var result: Object
-    if let command {
+    if hex {
+        result = try await Hex.connect().transcribe(wav, duration: doc.int("durationMs"))
+    } else if let command {
         guard command.hasPrefix("/"),
             let response = try JSONSerialization.jsonObject(
                 with: process(URL(fileURLWithPath: command), [wav.path])) as? Object
@@ -58,6 +60,10 @@ func transcribe(_ url: URL, _ input: Object, command: String? = nil) async throw
 
 func attachAudio(_ url: URL, _ doc: Object) async -> Object {
     do {
+        if prefs.bool(forKey: "hex") {
+            if let result = try? await transcribe(url, doc, hex: true) { return result }
+            return try await transcribe(url, doc)
+        }
         return try await transcribe(
             url, doc, command: prefs.string(forKey: "command").flatMap { $0.isEmpty ? nil : $0 })
     } catch {

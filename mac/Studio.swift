@@ -60,11 +60,18 @@ struct Entry: Identifiable {
         let queryOptions: Object = ["query": query, "mark": marksOnly ? 1 : 0]
         return (try? core("review", doc, queryOptions)["times"] as? [Int]) ?? []
     }
+    private var inferredTitle = ""
+    var sharingTitle: String {
+        if title == inferredTitle && (!narration || selected.count < frames.count) {
+            return "Capture highlights"
+        }
+        return title
+    }
     var brief: String {
         guard let url, !selected.isEmpty else { return "Choose one or more moments to copy." }
         let choices = selected.count == frames.count ? [] : selected.sorted()
         let options: Object = [
-            "title": title, "narration": narration, "path": paths ? url.path : "", "selected": choices,
+            "title": sharingTitle, "narration": narration, "path": paths ? url.path : "", "selected": choices,
             "template": template,
         ]
         return (try? agentText(doc, url, options)) ?? "Cannot build a brief for this capture."
@@ -120,6 +127,8 @@ struct Entry: Identifiable {
             url = root
             doc = input
             title = name
+            inferredTitle =
+                input.str("note").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? name : ""
             pinned = root.file(".pinned").exists
             query = ""
             full = false
@@ -197,9 +206,19 @@ struct Entry: Identifiable {
     }
     func copy(_ image: Bool = false) {
         guard !selected.isEmpty else { return }
-        let sheet = image && selected.count == frames.count ? try? url?.child("contact-sheet.png") : nil
-        copyBrief(brief, image: sheet)
-        message(sheet == nil ? "Brief copied" : "Brief and contact sheet copied")
+        guard image, let url else {
+            copyBrief(brief)
+            message("Brief copied")
+            return
+        }
+        do {
+            let data = try selectedSheet(url, doc, selected, masks)
+            copyBrief(brief)
+            guard NSPasteboard.general.setData(data, forType: .png) else {
+                throw HelperError("Brief copied. Could not attach the contact sheet.")
+            }
+            message("Brief and selected frames copied")
+        } catch { problem = error.localizedDescription }
     }
     func pasteLatest() {
         guard let latest = captures().first, let data = try? latest.file("scrawl.json").read(),

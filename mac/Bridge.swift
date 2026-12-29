@@ -98,8 +98,18 @@ func captures() -> [URL] {
     let paths =
         (try? fm.contentsOfDirectory(
             at: library, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles])) ?? []
-    return paths.filter { $0.pathExtension == "scrawl" && $0.file("scrawl.json").exists }
-        .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    let bundles = paths.filter { $0.pathExtension == "scrawl" && $0.file("scrawl.json").exists }
+    var created: [URL: Date] = [:]
+    for bundle in bundles {
+        let attrs = try? bundle.resourceValues(forKeys: [.creationDateKey])
+        created[bundle] = attrs?.creationDate ?? Date.distantPast
+    }
+    return bundles.sorted { a, b in
+        let left = created[a] ?? Date.distantPast
+        let right = created[b] ?? Date.distantPast
+        if left == right { return a.lastPathComponent > b.lastPathComponent }
+        return left > right
+    }
 }
 func resolve(_ name: String) throws -> URL {
     if name != "latest" { return URL(fileURLWithPath: name) }

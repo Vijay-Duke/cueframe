@@ -92,6 +92,10 @@ func paint(_ ctx: CGContext, _ strokes: [Object], _ events: [Object], _ w: Doubl
     }
 }
 func sheet(_ images: [CGImage], _ file: URL) throws {
+    try writePNG(contactSheet(images), file)
+}
+
+func contactSheet(_ images: [CGImage], numbers: [Int] = []) throws -> CGImage {
     guard !images.isEmpty else { throw HelperError("No frames available.") }
     let cols = images.count == 1 ? 1 : images.count <= 4 ? 2 : images.count <= 12 ? 3 : 5
     let rows = (images.count + cols - 1) / cols
@@ -108,10 +112,10 @@ func sheet(_ images: [CGImage], _ file: URL) throws {
             let y = Double(i / cols * row) + (Double(row) - h) / 2
             drawImage(ctx, frame, CGRect(x: x, y: y, width: w, height: h))
             rounded(ctx, CGRect(x: x + 7, y: y + 7, width: 40, height: 30), 9, .black.withAlphaComponent(0.85))
-            label(String(format: "%02d", i + 1), x + 16, y + 12, 16)
+            label(String(format: "%02d", numbers.indices.contains(i) ? numbers[i] : i + 1), x + 16, y + 12, 16)
         }
     }
-    try writePNG(image, file)
+    return image
 }
 
 final class Decoder {

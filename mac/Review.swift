@@ -240,8 +240,18 @@ struct StudioView: View {
                 Button("Open contact sheet") {
                     if let file = try? s.url?.child("contact-sheet.png") { NSWorkspace.shared.open(file) }
                 }
-                Button("Copy brief and contact sheet") { s.copy(true) }.disabled(
-                    s.selected.count != s.frames.count)
+                Button("Copy brief and selected frames") { s.copy(true) }.disabled(s.selected.isEmpty)
+                Button("Copy this moment only") {
+                    let previous = s.selected
+                    let paths = s.paths
+                    defer {
+                        s.selected = previous
+                        s.paths = paths
+                    }
+                    s.selected = [s.current.int("index")]
+                    s.paths = false
+                    s.copy(true)
+                }.keyboardShortcut("c", modifiers: [.command, .option, .shift])
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.fixedSize().controlSize(.large)
@@ -376,8 +386,16 @@ struct StudioView: View {
             HStack {
                 Text("Moments").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button(s.selected.count == s.frames.count ? "Clear" : "Select all") {
-                    s.selected = s.selected.count == s.frames.count ? [] : Set(s.frames.map { $0.int("index") })
+                Button(
+                    s.marksOnly || !s.query.isEmpty
+                        ? "Use matches" : (s.selected.count == s.frames.count ? "Clear" : "Select all")
+                ) {
+                    if s.marksOnly || !s.query.isEmpty {
+                        s.selected = Set(s.shown)
+                    } else {
+                        s.selected =
+                            s.selected.count == s.frames.count ? [] : Set(s.frames.map { $0.int("index") })
+                    }
                 }.buttonStyle(.plain).foregroundStyle(accent)
             }
             HStack {
@@ -478,7 +496,7 @@ struct StudioView: View {
             }
             .background(baseColor, in: RoundedRectangle(cornerRadius: 10))
             Text(
-                "These choices change the copied text only. Anyone with the folder can still read the original files."
+                "Selections change the brief and exported highlights. Anyone with the folder can read the original files. Covers hide pixels only in HTML and selected contact sheets."
             ).font(.callout).foregroundStyle(muted)
             HStack {
                 Button("Close") { s.preview = false }.keyboardShortcut(.cancelAction)

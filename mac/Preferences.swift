@@ -14,6 +14,9 @@ struct Preferences: View {
     @AppStorage("days") var days = 0
     @AppStorage("mic") var mic = ""
     @AppStorage("locale") var locale = ""
+    @AppStorage("hex") var hex = false
+    @AppStorage("hexModel") var hexModel = ""
+    @AppStorage("hexLanguage") var hexLanguage = ""
     @AppStorage("command") var command = ""
     @State var folder = library
     @State var note = ""
@@ -64,12 +67,19 @@ struct Preferences: View {
                             Text("Input disconnected. Using system default.").foregroundStyle(.orange)
                         }
                         TextField("Speech locale", text: $locale, prompt: Text("System language"))
-                        TextField(
-                            "Custom transcriber", text: $command,
-                            prompt: Text("Optional absolute executable path"))
-                        Text(
-                            "A custom program receives your audio file path. Only use an executable you trust."
-                        ).font(.caption)
+                        Toggle("Use local Hex with Apple Speech fallback", isOn: $hex)
+                        if hex {
+                            TextField("Hex model", text: $hexModel, prompt: Text("First ready model"))
+                            TextField("Hex language", text: $hexLanguage, prompt: Text("en"))
+                            Text("Hex receives a WAV file locally. Word times are estimated.").font(.caption)
+                        } else {
+                            TextField(
+                                "Custom transcriber", text: $command,
+                                prompt: Text("Optional absolute executable path"))
+                            Text(
+                                "A custom program receives your audio file path. Only use an executable you trust."
+                            ).font(.caption)
+                        }
                         Button("Prepare Apple speech model") {
                             Task {
                                 note = "Checking language support…"
