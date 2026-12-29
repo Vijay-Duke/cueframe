@@ -13,9 +13,12 @@ cueframe mic
 cueframe mic watch
 cueframe devices
 cueframe record --iphone --duration 40
+cueframe record --iphone --mirror-preview --duration 40 --silent
 ```
 
-The studio starts silent. CLI recording on macOS requests microphone access by default. Use `--silent` to avoid recording narration. The microphone test uses the system input for six seconds and removes the temporary audio file. `--mic ID` accepts the first column of the input list. Choose one target per command. Screen and area captures keep uncropped frames on disk. `--labels` reads supported Accessibility attributes and `--ocr` runs local Tesseract on unlabeled marks. Each can expose private on-screen text.
+Click the highlighted window to pick it. Press L for the window list or use `--window list`. Cabled iPhone recording uses a direct AVFoundation movie with a separate preview. The optional `--mirror-preview` path records the mirror window instead. Physical device behavior has not been verified.
+
+The studio starts silent. CLI recording on macOS requests microphone access by default. Use `--silent` to avoid recording narration. The microphone test uses the system input for six seconds and removes the temporary audio file. `--mic ID` accepts the first column of the input list. Choose one target per command. Screen recordings keep uncropped frames on disk. `--labels` reads supported Accessibility attributes and `--ocr` runs local Tesseract on unlabeled marks. Each can expose private on-screen text.
 
 Use `--after /absolute/path/to/program` or set `CUEFRAME_AFTER_CAPTURE` to invoke a trusted executable after a successful recording or screenshot. It receives one absolute bundle path. No shell expansion occurs.
 
@@ -52,10 +55,13 @@ cueframe report latest --select 3,4 --no-narration --cover 4,0.2,0.3,0.5,0.1 --o
 cueframe report latest --select 4 --sheet --out moment.png
 cueframe export latest --zoom --fps 30 --out demo.mp4
 cueframe reprocess latest --full --out full.scrawl
+cueframe autocrop latest --serve
 cueframe autocrop latest --margin 0.2 --out tight.scrawl
 cueframe pin latest
 cueframe clean --days 7 --dry-run
 ```
+
+The crop preview writes a local HTML file beside the original full frames and opens it in your browser. Use `--no-open` with `--serve` to return the path only. Full images are visible in this preview. The slider uses the same crop calculations as a rebuild. Copy the JSON margin or supply it with `--margin`.
 
 Use new destination paths. Reprocessing writes another bundle. Retranscription rewrites the current transcript, summary and frames. Repeat `--cover FRAME,x,y,width,height` for additional solid covers. All four coordinates use fractions of the selected frame, measured from top left. Video exports and session delivery use the original bundle. Do not send originals when someone should see only the reviewed images.
 

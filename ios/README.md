@@ -46,6 +46,10 @@ The host decides whether to accept a pairing link. Display the destination, ask 
 
 Call `cue_delivery(directory, endpoint, token)` on app activation to start retrying that directory’s pending files. Retry intervals increase from 15 seconds to 30 minutes. `cue_delivery_off()` stops future polls. Allow in-flight requests to finish. Timers can pause during suspension. Pending files persist across app restarts. Use a separate directory per destination. The development-device CLI can also import those files over USB.
 
+### Background uploads
+
+Call `cue_background("org.example.myapp.cueframe")` once on the main thread before `cue_delivery` or `cue_submit` to opt into a system background URL session. Use an identifier unique to your app and keep it stable between launches. Already scheduled file transfers can continue during suspension. The configuration disables background launch events. Reattach on launch to process outstanding completions and retry remaining files. The active app still schedules retries. The receiver deduplicates repeated payloads. A force quit, network policy or a moved sandbox directory can delay delivery. The host must use an HTTPS endpoint it trusts and avoid redirects.
+
 ## Verification
 
 Build using `scripts/ios.sh` from the project root. Test the latest product with `SIMULATOR_UDID=<booted-simulator> tests/ios.sh`. The test links a C consumer to the real library, creates a host timeline, verifies packet contents, and imports a synthetic movie. This test does not authorize ReplayKit, capture a physical screen, or make a public network request.

@@ -1,4 +1,4 @@
-# Verification for Cueframe 0.2.0
+# Verification for Cueframe 0.2.1
 
 The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The app has no Scrawl dependency. The integration suite can optionally invoke an installed reference executable for a compatibility test.
 
@@ -6,23 +6,23 @@ The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e]
 
 | Check | Result |
 |---|---|
-| Blood on the main package | Type check, zero lint findings, 26 tests passed |
-| Desktop studio | 18 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, brief editor and settings |
-| Apple helper | Entry-point check, three unit tests and delegate callback test passed |
-| Win32 helper | Build and stroke test passed. GitHub also verified the timed pipeline using synthetic video |
+| Blood on the main package | Type check, zero lint findings, 30 tests passed |
+| Desktop studio | 22 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, quick tour, brief editor and settings |
+| Apple helper | Entry-point check, six unit tests, recording and direct phone delegate callbacks, and permission panel construction passed |
+| Win32 helper | Two unit tests passed. A disposable GitHub Windows desktop exercised the native overlay, captured a screenshot, recorded a desktop movie, and verified both bundles |
 | Integration suite | 30 passed locally, including two-way Scrawl compatibility |
 | Mac lifecycle | Launched the packaged app with an isolated library, opened Library through the menu channel, then quit |
 | Live capture | Earlier builds repeatedly recorded a three-second test window with no microphone, extracted frames and captured a screenshot. The Mac locked before the final live rerun. The latest delegate callback was tested separately |
 | iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
 | Offline speech | Installed the two digest-pinned assets in a temporary folder. Parakeet recognized 23 timed words in its first bundled English test clip |
 | Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap |
-| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52627783203) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52627783120) used the release application sources. Linux captured a virtual X11 screen and exercised the AppImage CLI |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52630528662) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52630528355) used the release application sources. Linux captured a virtual X11 screen and exercised the AppImage CLI |
 
 The integration suite uses loopback servers for OpenCode, dev-site registration, Hex, and authenticated ingest. SSH and SCP commands are intercepted by local test programs. Tests also cover malformed paths, symlinks, invalid selections, audio alignment, HEVC, zoom, covers, compression, recovery, downloads, retention, retries, one-shot hooks and duplicate imports.
 
-The Mac live check requires an unlocked graphical session and recording permission. It creates its own test window, passes its numeric identifier to the recorder, and never selects the full display. Exit 77 means the session is locked. The live check is separate from unattended CI.
+The Mac live check requires an unlocked graphical session and recording permission. It creates its own test window, passes its numeric identifier to the recorder, and never selects the full display. Exit 77 means the session is locked. CI runs the live check only when its runner is unlocked and already has recording permission.
 
-Physical iPhone mirroring, cable transfer, ReplayKit permission and microphone flows, end-to-end HTTPS delivery to a real service, Apple Speech recognition, physical audio hardware, login registration, interactive accessibility paste, and live Windows desktop capture were not certified. No signing identity was available for Apple notarization. The app is a preview.
+Physical iPhone mirroring, cable transfer, ReplayKit permission and microphone flows, end-to-end HTTPS delivery to a real service, Apple Speech recognition, physical audio hardware, login registration, interactive accessibility paste, Homebrew upgrade execution, background network transfers, interactive Windows target selection and physical Windows hardware were not certified. No signing identity was available for Apple notarization. The app is a preview.
 
 ## Reproduce
 

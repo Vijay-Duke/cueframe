@@ -2,7 +2,7 @@
 
 Record a screen interaction, mark the problem as it happens, and share only the moments someone needs to reproduce it.
 
-[Download 0.2.0](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.2.0) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
+[Download 0.2.1](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.2.1) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
 
 ![Cueframe reviewing an annotated invite dialog with searchable keyframes, evidence selection and sharing controls](docs/viewer.png)
 
@@ -21,16 +21,18 @@ On the supplied example, a single-frame HTML handoff is about **7.2× smaller** 
 
 | Platform | Download | Contents |
 |---|---|---|
-| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
-| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-windows-x64.zip) | Studio, Win32 recording helper and CLI |
-| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-linux-x64.tar.gz) | Studio, CLI and timed X11 capture |
-| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/CueframeKit-0.2.0.xcframework.zip) | Blood library for devices and Apple silicon simulators |
+| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
+| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-windows-x64.zip) | Studio, Win32 recording helper and CLI |
+| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-linux-x64.tar.gz) | Studio, CLI and timed X11 capture |
+| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/CueframeKit-0.2.1.xcframework.zip) | Blood library for devices and Apple silicon simulators |
 
-Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
+Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
 
 **Media requirements.** Install FFmpeg with FFprobe and libx264 for movie recording and processing. HEVC needs libx265. Reviewing existing frames, making reports and opening the included example work without a codec installation. On Mac run `brew install ffmpeg`. QR generation and OCR optionally use `qrencode` and `tesseract`. The [cask](Casks/cueframe.rb) contains the pinned DMG digest. You can tap the project with `brew tap vijay-duke/cueframe https://github.com/Vijay-Duke/cueframe.git` and install with `brew install --cask vijay-duke/cueframe/cueframe`. Review the cask before granting any trust requested by Homebrew. There is also an [Arch build recipe](packaging/arch/PKGBUILD).
 
 On Mac, drag Cueframe into Applications and launch it. Settings can link the CLI to `~/.local/bin`. On Windows, unpack the entire folder and open `cueframe-viewer.exe`. On Linux, make the AppImage executable or unpack the archive and start `./cueframe-viewer`. Keep the shipped executables and assets together.
+
+The four-step quick tour saves its place. Choose **Restart quick tour** in Settings to repeat it. On Mac, the menu bar’s **Updates…** command opens the release page. If you installed the Homebrew cask in Applications, you can opt into an upgrade on quit at most once a day. Leave it off to manage upgrades yourself.
 
 ## Capture and review
 
@@ -49,6 +51,8 @@ The Mac studio starts with its microphone off. Choose the target beside Record. 
 | Command–Shift–C | Copy the selected sheet and brief |
 | Command–Option–Shift–C | Copy one moment without its local path and keep the selection intact |
 | Option–Shift–V | Paste the latest **full capture** into the front app |
+
+On Mac, click a highlighted window to select it, or press **L** for the list. On Windows use **Alt–Shift–S** to start or finish and **Alt–Shift–4** to capture a region. Hover over a window and press Enter to select its visible bounds. Windows records pixels in that rectangle, including any overlapping apps. **F8** also finishes and **Esc** cancels. **Alt–Shift–V** pastes the latest full brief as text.
 
 **Review before sharing.** Covers change image pixels in the selected sheet and HTML report. They are temporary. Check the title, captions and every selected frame separately. The source movie, frames, original sheet, session sends and paste-latest command still contain original material. Never send the original folder when a recipient should see only the reviewed evidence.
 
@@ -85,6 +89,6 @@ The full build requires macOS and Xcode. On Linux, use `scripts/blood build -o b
 
 ## Scope
 
-Cueframe is an independent implementation of the [Scrawl](https://github.com/kitlangton/scrawl) workflow. It reads and writes compatible bundles. The [83-row comparison](docs/inventory.md) distinguishes stable features, experiments, proposed features and remaining gaps. Desktop behavior varies by platform. There is no automatic self-update, full Windows overlay parity, or claim of physical-device certification. Scrawl itself is used only in an optional interoperability test.
+Cueframe is an independent implementation of the [Scrawl](https://github.com/kitlangton/scrawl) workflow. It reads and writes compatible bundles. The [83-row comparison](docs/inventory.md) distinguishes stable features, experiments, proposed features and remaining gaps. Desktop behavior varies by platform. Direct downloads use manual updates. Phone hardware, drag-and-drop permissions and interactive shortcuts still need hands-on testing. Scrawl itself is used only in an optional interoperability test.
 
 [MIT license](LICENSE) · [Scrawl attribution](docs/Scrawl-LICENSE) · [Blood notices](docs/blood)

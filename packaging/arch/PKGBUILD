@@ -1,5 +1,5 @@
 pkgname=cueframe-bin
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Capture and annotate screen feedback'
 arch=('x86_64')
@@ -11,7 +11,7 @@ source=("Cueframe-${pkgver}-linux-x64.AppImage::${url}/releases/download/v${pkgv
         "LICENSE::${url}/raw/v${pkgver}/LICENSE")
 noextract=("Cueframe-${pkgver}-linux-x64.AppImage")
 options=('!strip')
-sha256sums=('77b8e5efc8ebf288ccf7bd10d35bdba8b7e80bc38cbfaccd2f7096842e7eea82'
+sha256sums=('9d9eb76f12294d5189b05edd80471af64e2b33523775a686afc811055bd3fbe5'
             '0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
 package() {
   install -Dm755 "Cueframe-${pkgver}-linux-x64.AppImage" "$pkgdir/usr/bin/cueframe"
