@@ -18,6 +18,8 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
 pub fn dispatch(r: Request) -> ResultData {
     if r.capture.durationMs > 86400000 { return ResultData { error: "Duration exceeds one day" } }
     match r.op {
+        "cleanup" => ResultData { text: cleanup(r.storage) },
+        "review" => review(r),
         "phone" => phone(r.timeline),
         "build" => build(r),
         "brief" => brief(r),

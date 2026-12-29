@@ -96,6 +96,7 @@ pub struct Screen {
 
 @derive(std.Json)
 pub struct Request {
+    storage: Storage = Storage {}
     timeline: Timeline = Timeline {}
     op: str
     capture: Capture = Capture { durationMs: 0 }

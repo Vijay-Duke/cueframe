@@ -1,0 +1,54 @@
+namespace cueframe
+
+@derive(std.Json)
+pub struct Storage {
+    age: u64 = 0
+    idle: u64 = 0
+    days: u64 = 0
+    pinned: bool = false
+    pending: bool = false
+}
+
+pub fn cleanup(s: Storage) -> str {
+    if s.pinned || s.pending || s.idle < 86400 || s.age < 86400 { return "keep" }
+    if s.days != 7 && s.days != 30 { return "keep" }
+    let days = s.age / 86400
+    if days >= (if s.days == 7 { 30 } else { 90 }) { return "bundle" }
+    if days >= s.days { return "media" }
+    "keep"
+}
+
+pub fn review(r: Request) -> ResultData {
+    let c = r.capture
+    let query = std.text.lower(r.query.trim())
+    let times: Vec<u64> = []
+    for f in c.keyframes {
+        if !query.is_empty() && !std.text.lower("${f.event} ${f.said} ${f.reason} ${clock(f.t)}").contains(query) { continue }
+        if r.mark > 0 && f.reason != "mark" { continue }
+        times.push(f.index)
+    }
+    let title = if !r.title.trim().is_empty() { r.title.trim() } else if !c.note.trim().is_empty() { c.note.trim() } else if !c.transcript.text.trim().is_empty() {
+        let t = c.transcript.text.trim()
+        let stop = t.floor_char_boundary(std.num.min(t.len(),86))
+        t[0..stop].clone()
+    } else if !c.target.app.is_empty() { "${c.target.app} recording" } else { "Untitled capture" }
+    ResultData { times: times,text: title }
+}
+
+test "retention protects active and pinned captures" {
+    let age: u64 = 90*86400
+    assert cleanup(Storage { age: age,idle: age,days: 7,pinned: true }) == "keep"
+    assert cleanup(Storage { age: age,idle: 600,days: 7 }) == "keep"
+    assert cleanup(Storage { age: age,idle: age,days: 7,pending: true }) == "keep"
+    assert cleanup(Storage { age: age,idle: age,days: 0 }) == "keep"
+    assert cleanup(Storage { age: age,idle: age,days: 30 }) == "bundle"
+    assert cleanup(Storage { age: 7*86400,idle: age,days: 7 }) == "media"
+}
+
+test "search combines filters" {
+    let c = Capture { durationMs: 12000,keyframes: [
+        Frame { index: 1, t: 1000, reason: "mark",file: "a",said: "Press Send" },
+        Frame { index: 2, t: 2200, reason: "click",file: "b",event: "Send" }
+    ] }
+    assert review(Request { op: "review",capture: c,mark: 1,query: "send" }).times == [1]
+}
