@@ -1,53 +1,60 @@
-# Verification for Cueframe 0.1
+# Verification for Cueframe 0.2.0
 
-The comparison baseline is [Scrawl 0.3.15](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The [inventory](inventory.md) includes proposed and experimental features as well as stable behavior.
+The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The app has no Scrawl dependency. The integration suite can optionally invoke an installed reference executable for a compatibility test.
 
-## Reproduce locally
+## Release checks
 
-Run from the root on Apple silicon with Xcode 26, Python 3 and FFmpeg including ffprobe. Scrawl is optional for the two-way compatibility test. Set `SCRAWL_BIN` for installations outside Applications.
+| Check | Result |
+|---|---|
+| Blood on the main package | Type check, zero lint findings, 26 tests passed |
+| Desktop studio | 18 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, brief editor and settings |
+| Apple helper | Entry-point check, three unit tests and delegate callback test passed |
+| Win32 helper | Build and stroke test passed. GitHub also verified the timed pipeline using synthetic video |
+| Integration suite | 30 passed locally, including two-way Scrawl compatibility |
+| Mac lifecycle | Launched the packaged app with an isolated library, opened Library through the menu channel, then quit |
+| Live capture | Earlier builds repeatedly recorded a three-second test window with no microphone, extracted frames and captured a screenshot. The Mac locked before the final live rerun. The latest delegate callback was tested separately |
+| iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
+| Offline speech | Installed the two digest-pinned assets in a temporary folder. Parakeet recognized 23 timed words in its first bundled English test clip |
+| Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52627783203) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52627783120) used the release application sources. Linux captured a virtual X11 screen and exercised the AppImage CLI |
+
+The integration suite uses loopback servers for OpenCode, dev-site registration, Hex, and authenticated ingest. SSH and SCP commands are intercepted by local test programs. Tests also cover malformed paths, symlinks, invalid selections, audio alignment, HEVC, zoom, covers, compression, recovery, downloads, retention, retries, one-shot hooks and duplicate imports.
+
+The Mac live check requires an unlocked graphical session and recording permission. It creates its own test window, passes its numeric identifier to the recorder, and never selects the full display. Exit 77 means the session is locked. The live check is separate from unattended CI.
+
+Physical iPhone mirroring, cable transfer, ReplayKit permission and microphone flows, end-to-end HTTPS delivery to a real service, Apple Speech recognition, physical audio hardware, login registration, interactive accessibility paste, and live Windows desktop capture were not certified. No signing identity was available for Apple notarization. The app is a preview.
+
+## Reproduce
+
+Use an Apple silicon Mac with Xcode, Python 3 and FFmpeg including FFprobe, libx264 and libx265. Install qrencode for the QR fixture. The wrappers use a checksum-pinned compiler. Set `SCRAWL_BIN` only if the optional reference is outside Applications.
 
 ```sh
 scripts/blood check
 scripts/blood lint
 scripts/blood test
-scripts/build.sh -O
-codesign --verify --deep --strict build/Cueframe.app
+(cd native && ../scripts/blood check apple.main && ../scripts/blood test)
+(cd win && ../scripts/blood check && ../scripts/blood test)
+scripts/build.sh
 python3 tests/integration.py
-python3 scripts/viewer.py
 tests/live.sh
-swift build --triple arm64-apple-ios18.0 --sdk "$(xcrun --sdk iphoneos --show-sdk-path)"
+scripts/ios.sh
+SIMULATOR_UDID=YOUR_BOOTED_TEST_DEVICE tests/ios.sh
+codesign --verify --deep --strict build/Cueframe.app
 ```
 
-The live test requires Screen Recording access. It creates a synthetic animated window and selects only that window by ID for three seconds with the microphone disabled. It also takes a screenshot of that test window. Tests use temporary directories and local HTTP fixtures. They never send prompts to an actual agent. Tests that require external programs skip when those programs are unavailable.
+The native entry check covers reachable Apple code. A package-wide check in that subdirectory also visits unused Objective-C class-builder functions in Blood 0.0.26’s external `objc` package and rejects their unsafe capabilities. The helper uses direct Objective-C messaging and compiles without those functions.
 
-## Results
+## Size measurement
 
-| Check | Result on development hardware |
-| --- | --- |
-| Clean clone, Blood 0.0.26 | Type checks passed, zero lint findings, 19 core tests passed |
-| Standalone viewer | 15 passed, including 14 shared engine tests and one navigation and selection test |
-| Optimized Mac build | 22 integration tests passed with no skips, ad-hoc signature verified |
-| ScreenCaptureKit | 3,222 ms recording, six frames, no microphone track. Single-frame screenshot passed |
-| iOS | CueframeKit compiled for arm64 iOS 18, simulated phone timeline and authenticated upload exercised |
-| Windows x64 | Hosted CLI and viewer builds, unit tests and generated FFmpeg recording passed |
-| Linux x86-64 | Hosted CLI build, tests, Xvfb display recording, verification and HTML generation passed |
+```sh
+build/cueframe demo --out example.scrawl
+build/cueframe report example.scrawl --select 4 --title "Invite button stays active after sending" --out Invite.html
+python3 - <<'PY'
+from pathlib import Path
+full = sum(p.stat().st_size for p in Path("example.scrawl").rglob("*") if p.is_file())
+report = Path("Invite.html").stat().st_size
+print(full, report, full / report)
+PY
+```
 
-See [GitHub Actions](https://github.com/Vijay-Duke/cueframe/actions) for run-specific logs. The Mac build emits Swift concurrency warnings in pinned media helpers and a deprecation warning for synchronous frame extraction.
-
-The integration suite covers bidirectional bundle inspection, damaged paths and selection errors, zoom sheets, cropping, pinning, rebuilding interrupted recordings, H.264 and HEVC exports, audio/video timestamps, offline report escaping, pixel covers, custom speech output, simulated Hex and OpenCode responses, phone upload authorization, HEVC compression of a synthetic cabled capture, and dev-page origin and focus checks. A selected PNG sheet test checks the covered image after scaling.
-
-## UX checks
-
-Using the bundled nine-second example, verify that the review opens at frame four, **B** allows comparison, and **Copy this moment only** includes the circled button and omits the local folder path. Check that the original selection stays intact. Open **Edit brief**, disable narration, select a different format and inspect the resulting text. Cover an address on one frame, export only that frame to HTML and reopen it offline.
-
-On the packaged six-frame example, a one-frame HTML file measured 285,528 bytes against 1,831,710 bytes of original bundle files. The example illustrates the size savings from choosing evidence. The report omits the movie and other frames. This measurement says nothing about how quickly a person can use either application.
-
-A fivefold UX improvement remains an unverified design goal. A comparative study should use the same reproduction tasks in both apps, rotate their order between participants and measure time to a correct handoff, unwanted disclosures, missing evidence and first-attempt success. No participant study has been run.
-
-## Remaining manual checks
-
-- Physical iPhone pairing, USB recording and interruptions during a real transfer.
-- Real microphone and speech model accuracy across locales, live Hex and OpenCode sessions and browser-triggered automatic sends.
-- Windows desktop capture with a real display and interactive Windows viewer rendering.
-- Actual keyboard conflicts, Accessibility grants, assistive technology, multiple monitors and hardware disconnects.
-- Distribution on clean machines with different signing and device policies.
+One release run produced 1,330,401 bytes across the full directory and 185,460 bytes for the HTML report. The result varies with the path length, image encoding and recording. This comparison intentionally excludes the video and unrelated moments from the report. It measures transfer size only.

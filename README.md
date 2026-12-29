@@ -1,83 +1,90 @@
 # Cueframe
 
-Record a bug, circle the control that failed, and give a coding agent the few frames it needs to reproduce it.
+Record a screen interaction, mark the problem as it happens, and share only the moments someone needs to reproduce it.
 
-[Download the preview](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.1.0) · [Feature inventory](docs/inventory.md) · [Integration guide](docs/integrations.md) · [Test coverage](docs/testing.md)
+[Download 0.2.0](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.2.0) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
 
-![Cueframe reviewing a duplicate invite issue with the fourth frame selected](docs/review.png)
+![Cueframe reviewing an annotated invite dialog with searchable keyframes, evidence selection and sharing controls](docs/viewer.png)
 
-**Try it without recording.** Open Cueframe on a Mac with an empty library. The included example shows a button that stays enabled after an invitation is sent. Select the fourth moment, press **B** to compare it with an earlier frame, then choose **Export → Copy this moment only**. Paste the annotated image and short brief into a composer that accepts both formats.
+## Try it in a minute
 
-## Downloads
+Open the studio with an empty library. The example shows a successful invitation with a button that can still be pressed twice.
 
-| Platform | Package | What runs |
-| --- | --- | --- |
-| Apple silicon, macOS 15+ | [Mac ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.1.0/Cueframe-0.1.0-macos-arm64.zip) | Native recorder and library, Blood viewer, both command-line tools |
-| Windows x64 | [Windows ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.1.0/Cueframe-0.1.0-windows-x64.zip) | Blood viewer, CLI and timed desktop capture via FFmpeg |
-| Linux x86-64 | [Linux archive](https://github.com/Vijay-Duke/cueframe/releases/download/v0.1.0/Cueframe-0.1.0-linux-x64.tar.gz) | Blood CLI, timed X11 capture via FFmpeg and HTML review |
+1. Search for **twice**. Select the result and choose **Only this**.
+2. Press **B** to compare the previous moment. Press **B** again and drag over the email address to hide it in shared images.
+3. Choose **Edit brief**, adjust the title, and cycle through Brief, Bug, Review or Timeline. Switch narration off to leave spoken captions out.
+4. Choose **Report HTML**. The file opens offline and includes only selected images. The original recording stays on your computer.
 
-This is a developer preview. The Mac app has an ad-hoc signature and no Apple notarization. Windows binaries are unsigned. An operating system may block downloaded binaries. You can build locally using the instructions below. Check downloaded archives against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.1.0/SHA256SUMS.txt).
+On the supplied example, a single-frame HTML handoff is about **7.2× smaller** than the full capture directory. This measures bytes transferred. There has been no usability study establishing a fivefold improvement in overall UX.
 
-## Record on Mac
+## Install
 
-1. Open **Cueframe.app**. Open the menu beside **Record** for full screen, a window, a region, your recent region or a connected iPhone. The Mac app starts with the microphone off. Turn on narration to include speech.
-2. Press **⌥⇧S** to start. Grant Screen Recording when prompted. The capsule offers other recording targets for the first 3.5 seconds. Switching discards the initial take to Trash.
-3. Move the pointer with **Shift** held to draw. **Option-Shift** draws a line. **Shift-click** places a pin. Use **⌘Z** to undo a stroke, the flag to bookmark a moment, or **Esc** to cancel.
-4. Press **⌥⇧S** again to finish. Review opens on the last marked moment when one exists. You can change the shortcuts and default recording target in Settings.
+| Platform | Download | Contents |
+|---|---|---|
+| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
+| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-windows-x64.zip) | Studio, Win32 recording helper and CLI |
+| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/Cueframe-0.2.0-linux-x64.tar.gz) | Studio, CLI and timed X11 capture |
+| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/CueframeKit-0.2.0.xcframework.zip) | Blood library for devices and Apple silicon simulators |
 
-For a still image, press **⌥⇧4** and select an area. The Record menu also offers window and full-screen screenshots. Each creates a one-frame bundle without audio or movie. In Settings → Privacy & Security you can drag the app into a permission list and reopen it after granting access.
+Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.0/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
 
-### From a recording to a report
+**Media requirements.** Install FFmpeg with FFprobe and libx264 for movie recording and processing. HEVC needs libx265. Reviewing existing frames, making reports and opening the included example work without a codec installation. On Mac run `brew install ffmpeg`. QR generation and OCR optionally use `qrencode` and `tesseract`. The [cask](Casks/cueframe.rb) contains the pinned DMG digest. You can tap the project with `brew tap vijay-duke/cueframe https://github.com/Vijay-Duke/cueframe.git` and install with `brew install --cask vijay-duke/cueframe/cueframe`. Review the cask before granting any trust requested by Homebrew. There is also an [Arch build recipe](packaging/arch/PKGBUILD).
 
-- **Find the moment.** Search captures by title, app or narration. Search inside the recording for a phrase or action, filter by marks, then choose **Use matches** to include just those frames.
-- **Compare states.** Use the arrow keys to move between frames. Press **B** and drag the divider to inspect what changed. Space toggles movie playback.
-- **Choose the evidence.** Check individual moments or use **⌘⌥⇧C** to copy just the current frame and its brief without a local folder path. This leaves the previous selection intact.
-- **Shape the request.** Open **Edit brief**, choose Brief, Bug, Review or Timeline, edit the title and preview what will be copied. **⌘⇧C** copies the brief.
-- **Share locally.** Export selected moments as a single HTML file anyone can open offline. For motion, export a fixed-view or automatically zoomed MP4.
+On Mac, drag Cueframe into Applications and launch it. Settings can link the CLI to `~/.local/bin`. On Windows, unpack the entire folder and open `cueframe-viewer.exe`. On Linux, make the AppImage executable or unpack the archive and start `./cueframe-viewer`. Keep the shipped executables and assets together.
 
-**Privacy matters.** Covers applied in **Export → Cover details in this frame** obscure pixels in the selected HTML report and selected contact sheet. Check captions, labels, the title and every other frame separately. Covers and frame choices are temporary. They leave the source files, original contact sheet, MP4 and full-bundle sends unchanged. The paste-latest shortcut **⌥⇧V** uses the full capture. A recipient with the folder path may be able to read everything. Share only the reviewed HTML file when the originals must stay private.
+## Capture and review
 
-## Portable Blood tools
+The Mac studio starts with its microphone off. Choose the target beside Record. Grant Screen Recording when macOS prompts. If macOS requires a relaunch, reopen Cueframe. Enable Accessibility only for features that need it, such as pasting into a different application.
 
-The viewer and CLI operate on a local `.scrawl` folder. Windows users can drag the folder onto `cueframe-viewer.exe` or pass the folder path in a terminal.
+| Mac control | Action |
+|---|---|
+| Option–Shift–S | Start or finish recording |
+| Option–Shift–4 | Screenshot an area |
+| Shift while moving the pointer | Draw ink |
+| Option–Shift while moving | Draw a straight line |
+| Shift-click | Place a numbered pin |
+| Option–Shift–M | Mark the current time |
+| Command–Z or Escape during capture | Undo the last stroke or cancel |
+| Arrow keys and Space in review | Move between frames and toggle inclusion |
+| Command–Shift–C | Copy the selected sheet and brief |
+| Command–Option–Shift–C | Copy one moment without its local path and keep the selection intact |
+| Option–Shift–V | Paste the latest **full capture** into the front app |
 
-![The standalone Blood viewer displaying the selected moment and brief controls](docs/viewer.png)
+**Review before sharing.** Covers change image pixels in the selected sheet and HTML report. They are temporary. Check the title, captions and every selected frame separately. The source movie, frames, original sheet, session sends and paste-latest command still contain original material. Never send the original folder when a recipient should see only the reviewed evidence.
 
-Each archive includes a synthetic `invite.scrawl` and an offline `Invite.html` report. Run these commands in the unpacked directory. The first command generates synthetic footage without accessing a display. Recording requires FFmpeg with libx264 on PATH. Viewing, inspecting and making HTML from existing frames work without FFmpeg.
+![Previewing a template, editable title and selected frame notes](docs/brief.png)
 
-```sh
-./cueframe-core record example.scrawl --source test --duration 5
-./cueframe-core verify example.scrawl
-./cueframe-core inspect example.scrawl --brief Bug
-./cueframe-core report example.scrawl --select 2,3 --no-narration > highlights.html
-./cueframe-viewer example.scrawl
-```
-
-For a real recording use `--source desktop` on Windows or `--source x11` on a local Linux X11 display. Recording starts immediately, covers the desktop and stops after 2–600 seconds. These portable modes sample the movie at timed intervals and omit audio, overlays and input tracking. Linux users can open the exported HTML in a browser. On Windows use PowerShell 7.4+ or cmd for binary-safe UTF-8 redirection.
-
-## Build from source
-
-Use Git, Python 3 and an Apple silicon Mac with Xcode 26 for the native app. The compiler wrapper fetches a checksum-verified [Blood](https://blood-lang.org/) 0.0.26 toolchain when needed. The first build needs internet access.
+## Command line
 
 ```sh
-git clone https://github.com/Vijay-Duke/cueframe.git
-cd cueframe
-scripts/build.sh -O
-open build/Cueframe.app
-build/cueframe --help
+cueframe demo --out invite.scrawl
+cueframe verify invite.scrawl
+cueframe search invite.scrawl twice
+cueframe inspect invite.scrawl --brief Bug --select 4 --no-path
+cueframe report invite.scrawl --select 4 --out highlight.html
+cueframe zoom invite.scrawl --mark 2
+cueframe export invite.scrawl --zoom --out walkthrough.mp4
 ```
 
-To build only the CLI on macOS or Linux, run `mkdir -p build && scripts/blood build -o build/cueframe-core`. On Windows install Blood 0.0.26, then run `blood build -o cueframe-core.exe`. Build the optional Mac or Windows viewer with `python3 scripts/viewer.py` or `python scripts/viewer.py`. The viewer build stages the shared Blood modules together with its pinned UI dependencies.
+`cueframe --help` lists the commands. The [integration guide](docs/integrations.md) covers microphone devices, offline speech, imports, cleanup, pairing, SSH, agent delivery, local web registration and retry behavior.
 
-## Implementation status
+## Build and test
 
-Cueframe is an independent project inspired by [Scrawl](https://github.com/kitlangton/scrawl). It reads and writes Scrawl-style bundles. The [83-entry comparison](docs/inventory.md) distinguishes shipped features from experiments and tracks differences.
+The application code is written in [Blood](https://blood-lang.org/). The build uses Blood 0.0.26 and locked Blood packages. There are no Swift sources, Swift packages, Scrawl libraries or Scrawl executables in the application. The desktop uses Blood UI. The Mac helper calls Apple frameworks directly. The iOS SDK exports a C ABI. Windows uses Win32 and FFmpeg. Shell and Python scripts orchestrate builds and tests.
 
-- [Blood engine](core) implements frame selection, annotation descriptions, transcript alignment, crop and camera planning, brief generation, report rendering, delivery decisions, ingest parsing and retention rules. It builds as a native CLI and a static library with a C interface.
-- [Blood viewer](viewer) implements graphical review, frame selection, navigation and clipboard actions using Blood UI.
-- [Mac host](mac) uses SwiftUI, AppKit, ScreenCaptureKit and AVFoundation for system access, recording, playback and native review. The build downloads four checksum-pinned Scrawl helpers for speech and media, export, iPhone mirroring and playback volume. [CueframeKit](Sources/CueframeKit) wraps a pinned ScrawlKit dependency for iOS.
-- The primary Mac workflow runs independently of a Scrawl installation. Some advanced commands still use its executable. Automatic project discovery, live speech preview, a bundled Parakeet model, automatic updates and full Windows recording parity remain open.
+```sh
+scripts/blood check
+scripts/blood lint
+scripts/blood test
+scripts/build.sh
+python3 tests/integration.py
+scripts/ios.sh
+```
 
-## License
+The full build requires macOS and Xcode. On Linux, use `scripts/blood build -o build/cueframe` after creating `build/`, then `python3 scripts/viewer.py`. For Windows, use the pinned compiler and steps in the [CI workflow](.github/workflows/test.yml). See [verification](docs/testing.md) for the separate live-window and iOS simulator checks.
 
-[MIT](LICENSE). Scrawl contributions are covered by the [upstream MIT license](docs/Scrawl-LICENSE). See [Blood notices](docs/blood/THIRD-PARTY-NOTICES.md) for additional attributions. FFmpeg is an optional external executable.
+## Scope
+
+Cueframe is an independent implementation of the [Scrawl](https://github.com/kitlangton/scrawl) workflow. It reads and writes compatible bundles. The [83-row comparison](docs/inventory.md) distinguishes stable features, experiments, proposed features and remaining gaps. Desktop behavior varies by platform. There is no automatic self-update, full Windows overlay parity, or claim of physical-device certification. Scrawl itself is used only in an optional interoperability test.
+
+[MIT license](LICENSE) · [Scrawl attribution](docs/Scrawl-LICENSE) · [Blood notices](docs/blood)

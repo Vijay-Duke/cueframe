@@ -1,0 +1,19 @@
+pkgname=cueframe-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Capture and annotate screen feedback'
+arch=('x86_64')
+url='https://github.com/Vijay-Duke/cueframe'
+license=('MIT')
+depends=('ffmpeg' 'fuse2' 'fontconfig' 'libxkbcommon' 'wayland')
+optdepends=('qrencode: pairing codes' 'tesseract: text under marks')
+source=("Cueframe-${pkgver}-linux-x64.AppImage::${url}/releases/download/v${pkgver}/Cueframe-${pkgver}-linux-x64.AppImage"
+        "LICENSE::${url}/raw/v${pkgver}/LICENSE")
+noextract=("Cueframe-${pkgver}-linux-x64.AppImage")
+options=('!strip')
+sha256sums=('77b8e5efc8ebf288ccf7bd10d35bdba8b7e80bc38cbfaccd2f7096842e7eea82'
+            '0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
+package() {
+  install -Dm755 "Cueframe-${pkgver}-linux-x64.AppImage" "$pkgdir/usr/bin/cueframe"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
