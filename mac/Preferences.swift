@@ -5,7 +5,9 @@ import SwiftUI
 struct Preferences: View {
     @ObservedObject var s: Studio
     @AppStorage("voice") var voice = false
-    @AppStorage("extraModifier") var extra = false
+    @AppStorage("disablePaste") var disablePaste = false
+    @AppStorage("recordMode") var mode = "display"
+    @AppStorage("labels") var labels = false
     @AppStorage("autoCopy") var autoCopy = false
     @AppStorage("links") var links = false
     @AppStorage("duck") var duck = false
@@ -37,7 +39,19 @@ struct Preferences: View {
                             }
                         } catch { note = error.localizedDescription }
                     }
-                    Toggle("Add Control to ⌥⇧S and ⌥⇧V", isOn: $extra).onChange(of: extra) { s.bind() }
+                    Picker("Record button and shortcut", selection: $mode) {
+                        Text("Full screen").tag("display")
+                        Text("Choose a window").tag("window")
+                        Text("Select an area").tag("region")
+                        Text("Recent area").tag("recent")
+                        Text("Connected iPhone").tag("device")
+                    }
+                    KeyEditor(studio: s, name: "startKey", title: "Record or finish")
+                    Toggle("Disable paste shortcut", isOn: $disablePaste).onChange(of: disablePaste) {
+                        s.bind()
+                    }
+                    if !disablePaste { KeyEditor(studio: s, name: "pasteKey", title: "Paste latest") }
+                    if !s.shortcutWarning.isEmpty { Text(s.shortcutWarning).foregroundStyle(.orange) }
                     Toggle("Copy brief after recording", isOn: $autoCopy)
                     Toggle("Lower playback volume during recording", isOn: $duck)
                     Toggle("Record microphone and transcribe", isOn: $voice)
@@ -120,6 +134,9 @@ struct Preferences: View {
                             }
                         }
                     }
+                    Toggle("Include Accessibility labels for clicks and marks", isOn: $labels)
+                    Text("Requires Accessibility. Control names may include private information.").font(
+                        .caption)
                     Toggle("Allow cueframe:// capture links", isOn: $links)
                     Text("When enabled, other apps and websites can request a recording.").font(.caption)
                 }

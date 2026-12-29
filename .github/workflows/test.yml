@@ -1,5 +1,9 @@
 name: Check Cueframe
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ["docs/**", "README.md", "viewer/**", "scripts/viewer.py", ".github/workflows/viewer.yml"]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -22,6 +26,15 @@ jobs:
           mkdir -p build
           scripts/blood build -o build/cueframe-core
           build/cueframe-core --help
+      - name: Record and verify a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb xauth
+          xvfb-run -a build/cueframe-core record sample.scrawl --source x11 --duration 3
+          build/cueframe-core verify sample.scrawl
+          build/cueframe-core report sample.scrawl --select 2 > sample.html
+          test -s sample.html
       - name: Check native app and recording fixtures
         if: runner.os == 'macOS'
         run: |
@@ -47,6 +60,12 @@ jobs:
       - run: blood test
       - run: blood build -o cueframe-core.exe
       - run: .\cueframe-core.exe --help
+      - name: Verify recording pipeline on generated frames
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          .\cueframe-core.exe record sample.scrawl --source test --duration 3
+          .\cueframe-core.exe verify sample.scrawl
       - uses: actions/upload-artifact@v4
         with:
           name: cueframe-core-Windows

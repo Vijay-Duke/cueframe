@@ -122,8 +122,18 @@ struct CapsuleView: View {
     let finish: () -> Void
     let cancel: () -> Void
     let mark: () -> Void
+    let choose: ((String) -> Void)?
+    @State var targets = true
     var body: some View {
         HStack(spacing: 14) {
+            if targets, let choose {
+                ForEach(["region", "window", "display", "device"], id: \.self) { target in
+                    Button(
+                        ["region": "Area", "window": "Window", "display": "Screen", "device": "iPhone"][target]!
+                    ) { choose(target) }
+                    .help("Discard this start and switch recording target")
+                }
+            }
             Circle().fill(.red).frame(width: 10, height: 10)
             Text(start, style: .timer).monospacedDigit().frame(width: 62)
             Button(action: mark) { Image(systemName: "flag.fill") }.help("Mark this moment")
@@ -132,7 +142,10 @@ struct CapsuleView: View {
                 .white, in: Capsule()
             ).foregroundStyle(.black)
         }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 17).frame(height: 48).background(Color(white: 0.10), in: Capsule())
+            .padding(.horizontal, 17).frame(height: 48).background(Color(white: 0.10), in: Capsule()).task {
+                try? await Task.sleep(for: .milliseconds(3500))
+                withAnimation { targets = false }
+            }
     }
 }
 
@@ -151,6 +164,7 @@ struct CapsuleView: View {
     var sampledAt = -2000
     var current = [Int](), strokeStart = 0, lastMove = 0, lastSave = 0, lastApp = ""
     var down: (CGPoint, Int)?
+    var chooseTarget: ((String) -> Void)?
     var onComplete: (Result<URL?, Error>) -> Void = { _ in }
     var playback: Pipe?
     var elapsed: Int { max(0, Int((ProcessInfo.processInfo.systemUptime - start) * 1000)) }
@@ -220,11 +234,19 @@ struct CapsuleView: View {
         } else {
             let own = content.applications.filter { $0.processID == getpid() }
             filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
-            if mode == "region" {
-                guard let box = await selectRegion(screen) else {
+            if mode == "region" || mode == "recent" {
+                let key = "area-\(display.displayID)"
+                var choice: CGRect?
+                if mode == "recent", let saved = prefs.string(forKey: key) {
+                    let box = NSRectFromString(saved)
+                    if box.width >= 24 && box.height >= 24 && screen.frame.contains(box) { choice = box }
+                }
+                if choice == nil { choice = await selectRegion(screen) }
+                guard let box = choice else {
                     onComplete(.success(nil))
                     return
                 }
+                prefs.set(NSStringFromRect(box), forKey: key)
                 rect = box
                 cfg.sourceRect = CGRect(
                     x: rect.minX - screen.frame.minX, y: screen.frame.maxY - rect.maxY, width: rect.width,
@@ -241,7 +263,7 @@ struct CapsuleView: View {
             cfg.microphoneCaptureDeviceID = uid
         }
         root = try newBundle(out)
-        doc = base(root, mode, name, Int(rect.width), Int(rect.height), 0)
+        doc = base(root, mode == "recent" ? "region" : mode, name, Int(rect.width), Int(rect.height), 0)
         var target = doc.obj("target")
         target["displayId"] = display.displayID
         target["frame"] = [
@@ -290,8 +312,9 @@ struct CapsuleView: View {
         panel.orderFrontRegardless()
         overlay = panel
         ink = view
+        let width: CGFloat = chooseTarget == nil ? 296 : 580
         let frame = CGRect(
-            x: screen.visibleFrame.midX - 148, y: screen.visibleFrame.maxY - 64, width: 296, height: 52)
+            x: screen.visibleFrame.midX - width / 2, y: screen.visibleFrame.maxY - 64, width: width, height: 52)
         let pill = NSPanel(
             contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         pill.isOpaque = false
@@ -305,7 +328,13 @@ struct CapsuleView: View {
                 cancel: { [weak self] in self?.stop(true) },
                 mark: { [weak self] in
                     if let self { self.flags.append(self.elapsed) }
-                }))
+                }, choose: chooseTarget))
+        if chooseTarget != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.7) { [weak pill] in
+                pill?.setFrame(
+                    CGRect(x: frame.midX - 148, y: frame.minY, width: 296, height: 52), display: true)
+            }
+        }
         pill.orderFrontRegardless()
         capsule = pill
         HotKeys.shared.add(3, kVK_Escape, 0)
@@ -325,8 +354,35 @@ struct CapsuleView: View {
         guard rect.contains(p), capsule?.frame.contains(p) != true else { return nil }
         return CGPoint(x: (p.x - rect.minX) / rect.width, y: (rect.maxY - p.y) / rect.height)
     }
-    func stroke(_ pts: [Int], _ start: Int, _ t: Int) -> Object {
-        ["fw": Int(rect.width), "fh": Int(rect.height), "t0": start, "t1": t, "pts": pts]
+    func stroke(_ pts: [Int], _ start: Int, _ t: Int, annotating: Bool = false) -> Object {
+        var row: Object = ["fw": Int(rect.width), "fh": Int(rect.height), "t0": start, "t1": t, "pts": pts]
+        if pts.count >= 2 && annotating {
+            row["on"] = controlLabel(CGPoint(x: Double(pts[0]) / 10000, y: Double(pts[1]) / 10000))
+        }
+        return row
+    }
+    func controlLabel(_ point: CGPoint) -> String {
+        guard prefs.bool(forKey: "labels"), AXIsProcessTrusted() else { return "" }
+        var element: AXUIElement?
+        let system = AXUIElementCreateSystemWide()
+        let frame = flip(rect)
+        AXUIElementSetMessagingTimeout(system, 0.05)
+        guard
+            AXUIElementCopyElementAtPosition(
+                system, Float(frame.minX + point.x * rect.width),
+                Float(frame.minY + point.y * rect.height), &element) == .success,
+            let element
+        else { return "" }
+        AXUIElementSetMessagingTimeout(element, 0.05)
+        for attribute in [kAXTitleAttribute, kAXDescriptionAttribute] {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+                let name = value as? String, !name.isEmpty
+            {
+                return String(name.prefix(100)).replacingOccurrences(of: "\n", with: " ")
+            }
+        }
+        return ""
     }
     func handle(_ e: NSEvent) {
         guard let p = position() else {
@@ -348,7 +404,7 @@ struct CapsuleView: View {
             let dist = hypot((q.x - p.x) * rect.width, (q.y - p.y) * rect.height)
             if e.modifierFlags.contains(.shift) {
                 if dist < 12 && t - time < 1000 && current.count <= 3 {
-                    var s = stroke([Int(p.x * 10000), Int(p.y * 10000), 0], time, t)
+                    var s = stroke([Int(p.x * 10000), Int(p.y * 10000), 0], time, t, annotating: true)
                     s["pin"] = strokes.filter { $0["pin"] != nil }.count + 1
                     strokes.append(s)
                     current.removeAll()
@@ -357,14 +413,14 @@ struct CapsuleView: View {
                 events.append(["kind": "drag", "t": time, "t1": t, "x0": q.x, "y0": q.y, "x1": p.x, "y1": p.y])
             } else {
                 events.append([
-                    "kind": "click", "t": time, "x": p.x, "y": p.y,
+                    "kind": "click", "label": controlLabel(p), "t": time, "x": p.x, "y": p.y,
                     "button": e.type == .rightMouseUp ? "right" : "left",
                 ])
             }
         }
     }
     func closeStroke() {
-        if current.count >= 6 { strokes.append(stroke(current, strokeStart, elapsed)) }
+        if current.count >= 6 { strokes.append(stroke(current, strokeStart, elapsed, annotating: true)) }
         current.removeAll()
     }
     func undo() {

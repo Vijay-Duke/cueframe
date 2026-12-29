@@ -74,6 +74,11 @@ pub struct Target {
 
 @derive(std.Json)
 pub struct Capture {
+    id: str = ""
+    version: u64 = 1
+    video: str = ""
+    createdAtMs: i64 = 0
+    contactSheet: str = "contact-sheet.png"
     windows: Vec<Snapshot> = []
     cursor: Vec<Vec<f64>> = []
     durationMs: u64

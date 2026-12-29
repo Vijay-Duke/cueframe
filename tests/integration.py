@@ -44,6 +44,20 @@ def png(path):
 
 
 class Integration(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "requires FFmpeg")
+    def test_timed_recorder(self):
+        core = HERE / 'build/cueframe-core'
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "space in path.scrawl"
+            run(core, "record", folder, "--duration", "1", "--source", "test", ok=False)
+            self.assertFalse(folder.exists())
+            run(core, "record", folder, "--duration", "3", "--source", "test")
+            self.assertIn("4 frames", run(core, "verify", folder))
+            self.assertIn("Timed sample", cue("inspect", folder))
+            self.assertTrue((folder / "recording.mp4").is_file())
+            self.assertEqual(png(folder / "contact-sheet.png")[0], 1464)
+            run(core, "record", folder, "--duration", "3", "--source", "test", ok=False)
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(prefix="cue test ü ")

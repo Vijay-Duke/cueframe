@@ -18,7 +18,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             std.sys.Stdio.write_out(run(input))?
             return 0
         }
-        let result = commands(args)
+        let result = if !args.is_empty() && args[0] == "record" { record_command(args) } else { commands(args) }
         if !result.error.is_empty() {
             std.sys.Stdio.eprintln(result.error)
             return 1

@@ -1,0 +1,77 @@
+namespace cueframe
+
+// Keep the media adapter independent of any Apple framework. Pass only
+// generated filenames to FFmpeg, never interpret user input as a shell command.
+priv fn media(dir: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.cwd = dir.clone()
+    cmd.args = ["-nostdin","-loglevel","error","-n"]
+    for a in args { cmd.args.push(a.clone()) }
+    cmd.timeout_ns = 720000000000
+    let _ = std.sys.Process.run(cmd) ?? return false
+    true
+}
+
+priv fn store_bundle(dir: str, doc: Capture) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let summary = brief(Request { op: "brief",capture: doc.clone() })
+    std.sys.write_text(std.path.join(dir,"summary.md"),summary.text)?
+    std.sys.write_text(std.path.join(dir,"scrawl.json"),std.json.encode(doc))?
+}
+
+priv fn prepare(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(dir,"frames"))?
+}
+
+pub fn record_command(args: Vec<str>) -> ResultData needs { std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Stdio } {
+    let usage = ResultData { error: "Use record NEW.scrawl --source desktop|x11|test --duration SECONDS (2–600)" }
+    if args.len() < 6 { return usage }
+    let root = args[1]
+    let seconds = std.num.parse_u64(flag(args,"--duration") ?? "") ?? 0
+    let source = flag(args,"--source") ?? ""
+    if seconds < 2 || seconds > 600 || !root.ends_with(".scrawl") { return usage }
+    let input: Vec<str> = match source {
+        "test" => ["-f","lavfi","-i","testsrc2=size=640x360:rate=24"],
+        "desktop" => ["-f","gdigrab","-framerate","24","-i","desktop"],
+        "x11" => {
+            let display = std.os.env("DISPLAY") ?? ""
+            if !display.starts_with(":") { return ResultData { error: "Expected a local X11 display" } }
+            ["-f","x11grab","-framerate","24","-i",display]
+        },
+        _ => return usage,
+    }
+    if std.sys.Fs.exists(root) ?? true { return ResultData { error: "Choose a new .scrawl folder" } }
+    prepare(root) ?? return ResultData { error: "Cannot create output folder" }
+    for a in ["-t","$seconds","-an","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2","-c:v","libx264","-pix_fmt","yuv420p","-preset","veryfast","recording.mp4"] {
+        input.push(a.clone())
+    }
+    let created = std.sys.Clock.wall().ns / 1000000
+    std.sys.Stdio.eprintln("Recording $source for $seconds seconds without audio…")
+    if !media(root,input) {
+        return ResultData { error: "Recording failed. Check FFmpeg with libx264 and the selected display source." }
+    }
+    let ms = seconds * 1000
+    let count = std.num.min(budget(ms),seconds+1)
+    let doc = Capture { createdAtMs: created,video:"recording.mp4", id:"cue-$created",durationMs:ms,
+        note:flag(args,"--title") ?? "Screen recording", target: Target { app:source,mode:"display" } }
+    for i in 1..count-1 { doc.scenes.push(i*ms/(count-1)) }
+    let plan = build(Request { op:"build",capture:doc.clone() })
+    doc.keyframes = plan.keyframes.clone()
+    for f in mut doc.keyframes {
+        if f.reason == "scene_change" { f.event = "Timed sample" }
+        let time = std.num.min(ms-200,f.t)
+        f.t = time
+        if !media(root,["-ss","${time}ms","-i","recording.mp4","-frames:v","1","-vf","scale=min(1600\\,iw):-2",f.file.clone()]) {
+            return ResultData { error:"Could not extract a frame. The movie is in $root." }
+        }
+        if !(std.sys.Fs.exists(std.path.join(root,f.file)) ?? false) {
+            return ResultData { error: "No frame available at ${time}ms" }
+        }
+    }
+    let rows = (doc.keyframes.len()+2)/3
+    if !media(root,["-start_number","1","-i","frames/frame-%02d.png","-vf","scale=480:-2,tile=3x$rows:padding=6:margin=6","-frames:v","1","contact-sheet.png"]) {
+        return ResultData { error:"Cannot render contact sheet" }
+    }
+    store_bundle(root,doc) ?? return ResultData { error:"Cannot write summary or manifest" }
+    ResultData { text:root.clone() }
+}
+

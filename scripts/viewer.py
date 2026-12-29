@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as stage:
         if file.is_file():
             shutil.copyfile(file,folder/file.name)
     for file in (root/"core").glob("*.blood"):
-        if file.name not in ("main.blood","cli.blood"):
+        if file.name not in ("main.blood","cli.blood","record.blood"):
             shutil.copyfile(file,folder/file.name)
     for args in [["check"],["test"],["build","-o",binary]]:
         subprocess.run([compiler,*args],cwd=folder,check=True)

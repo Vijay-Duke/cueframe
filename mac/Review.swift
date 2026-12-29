@@ -51,7 +51,7 @@ struct StudioView: View {
     @AppStorage("voice") private var voice = false
     @State private var before: Int?
     @State private var split: CGFloat = 0.5
-    @AppStorage("extraModifier") var extra = false
+    @AppStorage("recordMode") var mode = "display"
     var body: some View {
         HStack(spacing: 0) {
             if !s.expanded {
@@ -123,13 +123,13 @@ struct StudioView: View {
             }.padding(.bottom, 28)
             HStack(spacing: 0) {
                 Button {
-                    s.record("display")
+                    s.record(mode)
                 } label: {
                     HStack {
                         Image(systemName: "record.circle")
                         Text("Record").bold()
                         Spacer()
-                        Text(extra ? "⌃⌥⇧S" : "⌥⇧S").font(.caption.weight(.medium))
+                        Text(BindingKey.get("startKey").label).font(.caption.weight(.medium))
                     }
                     .padding(.leading, 11).padding(.trailing, 8).frame(height: 39).contentShape(Rectangle())
                 }
@@ -138,6 +138,7 @@ struct StudioView: View {
                     Button("Full screen") { s.record("display") }
                     Button("Window…") { s.record("window") }
                     Button("Select area…") { s.record("region") }
+                    Button("Recent area") { s.record("recent") }
                     Button("Connected iPhone…") { s.record("device") }
                 } label: {
                     Image(systemName: "chevron.down").frame(width: 33, height: 39)

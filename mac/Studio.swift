@@ -219,15 +219,17 @@ struct Entry: Identifiable {
     }
     func bind() {
         let keys = HotKeys.shared
-        let alt = prefs.bool(forKey: "extraModifier") ? controlKey : 0
-        let mods = optionKey | shiftKey | alt
-        let first = keys.add(1, kVK_ANSI_S, mods)
-        let second = keys.add(2, kVK_ANSI_V, mods)
-        shortcutWarning = first && second ? "" : "Shortcut in use. Add Control in Settings."
+        let start = BindingKey.get("startKey")
+        let paste = BindingKey.get("pasteKey")
+        keys.remove(1)
+        keys.remove(2)
+        let first = keys.add(1, start.code, start.modifiers)
+        let second = prefs.bool(forKey: "disablePaste") || keys.add(2, paste.code, paste.modifiers)
+        shortcutWarning = first && second ? "" : "Shortcut in use. Choose another in Settings."
         keys.action = { [weak self] code in
             guard let self else { return }
             switch code {
-            case 1: self.record("display")
+            case 1: self.record(prefs.string(forKey: "recordMode") ?? "display")
             case 2: self.pasteLatest()
             case 3: self.recorder?.stop(true)
             case 4: self.recorder?.undo()
@@ -251,6 +253,22 @@ struct Entry: Identifiable {
         recording = true
         let session = Recorder()
         recorder = session
+        session.chooseTarget = { [weak self, weak session] target in
+            guard let self, let session, session.started, !session.stopping else { return }
+            session.onComplete = { [weak self] result in
+                guard let self else { return }
+                self.recorder = nil
+                self.recording = false
+                if case .failure(let error) = result {
+                    self.show()
+                    self.problem = error.localizedDescription
+                    return
+                }
+                if target == "device" { self.show() }
+                self.record(target)
+            }
+            session.stop(true)
+        }
         session.onComplete = { [weak self] result in
             guard let self else { return }
             self.recording = false
