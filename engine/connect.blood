@@ -191,6 +191,11 @@ pub fn transcribe(root:str,mut doc:Capture,args:Vec<str>) -> ResultData needs {s
         }
     } else {
         let path = flag(args,"--command") ?? std.sys.Env.var("CUEFRAME_TRANSCRIBER") ?? ""
+        if path.is_empty() && std.os.target_os()==1 {
+            let raw = tool(apple_path(),["speech",fullpath(wav)],"") ?? return bad("Check on-device speech access and language support")
+            doc.transcript=std.json.decode<Transcript>(raw) ?? return bad("Apple Speech returned invalid words")
+            return done(root)
+        }
         if !file(path) || !(path.starts_with("/") || path.contains(":\\")) { return bad("Configure a local speech executable or use --hex") }
         let raw = tool(path,[fullpath(wav)],"") ?? return bad("Transcription failed")
         doc.transcript = std.json.decode<Transcript>(raw) ?? return bad("Expected transcript JSON")

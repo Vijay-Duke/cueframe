@@ -1,0 +1,27 @@
+namespace cueframe
+
+pub fn launch(binary:str,args:Vec<str>,out:str,err:str) -> bool needs {std.sys.Process} {
+    let cmd = std.sys.command(binary)
+    cmd.args=args.clone()
+    let opts = std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Null,own_group:false,reset_sigpipe:true,detached:true}
+    if !out.is_empty() { opts.stdout=.File {path:out.clone()} }
+    if !err.is_empty() { opts.stderr=.File {path:err.clone()} }
+    let child = std.sys.spawn_io(cmd,opts) ?? return false
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_pid) => true,
+        .Err {error} => {
+            let std.sys.IoDetachError {child:failed,error:_} = move error
+            std.sys.IoChild.abort(move failed)
+            false
+        },
+    }
+}
+pub fn sibling(name:str) -> str needs {std.sys.Process} {
+    std.path.join(bin_dir(),if std.os.target_os()==2 { "$name.exe" } else { name.clone() })
+}
+pub fn studio(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs} {
+    let argv:Vec<str> = []
+    if args.len()>1 { argv.push(fullpath(args[1])) }
+    if !launch(sibling("cueframe-viewer"),argv,"","") { return bad("Install the desktop archive to use the viewer") }
+    done("Opening Cueframe")
+}

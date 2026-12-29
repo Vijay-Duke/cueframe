@@ -122,3 +122,11 @@ test "library ignores incomplete folders and refuses overwrite" {
     }
 }
 
+
+pub fn flag(a: Vec<str>, key: str) -> Option<str> {
+    for i in 0..a.len() {
+        if a[i] == key && i+1 < a.len() { return .Some(a[i+1].clone()) }
+    }
+    .None
+}
+

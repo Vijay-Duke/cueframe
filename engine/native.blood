@@ -80,6 +80,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     }
     if args[0]=="screenshot" { return after_capture(still_bundle(root),args) }
     let options:Vec<str> = ["recover",root.clone()]
+    if !args.contains("--silent") { options.push("--transcribe") }
     for a in args { options.push(a.clone()) }
     after_capture(create_bundle(root,options),args)
 }

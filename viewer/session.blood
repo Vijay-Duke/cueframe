@@ -1,0 +1,202 @@
+namespace viewer
+
+@derive(std.Json)
+pub struct Prefs {
+    target:u64 = 0
+    mode:u64 = 0
+    mic:bool = false
+    labels:bool = false
+    auto_copy:bool = false
+    days:u64 = 0
+    folder:str = ""
+    paste:bool = true
+    alt:bool = false
+    device:str = ""
+    zoom:bool = true
+    duck:bool = false
+}
+pub struct Mask {
+    index:u64
+    x:f64
+    y:f64
+    w:f64
+    h:f64
+}
+pub fn mask(index:u64,e:ui.DragEvent) -> Option<Mask> {
+    if e.kind!=.End || e.rect.w<=0.0 || e.rect.h<=0.0 { return .None }
+    let x = std.num.clamp((e.start_x-e.rect.x)/e.rect.w,0.0,1.0).to_f64()
+    let y = std.num.clamp((e.start_y-e.rect.y)/e.rect.h,0.0,1.0).to_f64()
+    let a = std.num.clamp((e.x-e.rect.x)/e.rect.w,0.0,1.0).to_f64()
+    let b = std.num.clamp((e.y-e.rect.y)/e.rect.h,0.0,1.0).to_f64()
+    if (a-x).abs()<0.005 || (b-y).abs()<0.005 { return .None }
+    .Some(Mask {index:index,x:std.num.min(x,a),y:std.num.min(y,b),w:(a-x).abs(),h:(b-y).abs()})
+}
+priv fn repaint(mut sh:ui.Window,mut s:Review) needs {std.sys.Fs,ui.WindowHost} {
+    let i = s.active
+    let f = s.doc.keyframes[i]
+    let img = cueframe.open_image(std.path.join(s.root,f.file)) ?? return
+    let w = img.w.to_f64()
+    let h = img.h.to_f64()
+    for m in s.masks {
+        if m.index!=i { continue }
+        let x = (m.x*w).to_u64()
+        let y = (m.y*h).to_u64()
+        cueframe.fill_box(mut img,x,y,((m.x+m.w)*w).ceil().to_u64()-x,((m.y+m.h)*h).ceil().to_u64()-y,0)
+    }
+    let pic = sh.upload_image(img.pixels,img.w.to_u64(),img.h.to_u64())
+    if !pic.is_none() {
+        sh.release_image(s.photos[i].texture)
+        s.photos[i].texture=pic
+    }
+}
+priv fn request(binary:str,params:Vec<str>) -> str needs {std.sys.Process} {
+    let cmd=std.sys.command(binary)
+    cmd.args=params.clone()
+    let result=std.sys.Process.run(cmd) ?? return ""
+    result.stdout.trim()
+}
+priv fn pick(options:Vec<str>) -> str needs {std.sys.Process} {
+    request(cueframe.sibling("cueframe-apple"),options)
+}
+priv fn prefs_file() -> str needs {std.sys.Env} { std.path.join(cueframe.library(),".studio.json") }
+priv fn location(p:Prefs) -> str needs {std.sys.Env,std.sys.Fs} {
+    if cueframe.directory(p.folder) { p.folder.clone() } else { cueframe.library() }
+}
+priv fn populate(mut s:Review) needs {std.sys.Fs,std.sys.Env} {
+    s.roots.clear()
+    s.titles.clear()
+    for path in cueframe.library_items(location(s.prefs)) {
+        let doc = cueframe.json_file<cueframe.Capture>(std.path.join(path,"scrawl.json")) ?? continue
+        let title = cueframe.review(cueframe.Request {op:"review",capture:doc.clone()}).text
+        let prefix = if cueframe.file(std.path.join(path,".pinned")) { "★  " } else { "" }
+        s.roots.push(path.clone())
+        s.titles.push("$prefix$title")
+        if s.roots.len()>=250 { break }
+    }
+    s.pinned=cueframe.file(std.path.join(s.root,".pinned"))
+}
+priv fn swap(mut sh:ui.Window,mut s:Review,path:str) needs {ui.WindowHost,std.sys.Fs,std.sys.Env} {
+    if load(mut sh,path) is .Some(next) {
+        for p in s.photos { sh.release_image(p.texture) }
+        let prefs=s.prefs.clone()
+        let mac=s.mac;s=next.clone();s.mac=mac
+        s.prefs=prefs
+        populate(mut s)
+    } else { s.notice="Could not open capture" }
+}
+priv fn share_args(s:Review,out:str,sheet:bool) -> Vec<str> {
+    let ids=""
+    for id in chosen(s) { if !ids.is_empty() { ids.push(",") };ids.push("$id") }
+    let params:Vec<str> = ["report",s.root.clone(),"--out",out.clone(),"--select",ids]
+    if sheet { params.push("--sheet") }
+    if !s.voice { params.push("--no-narration") }
+    for m in s.masks {
+        if s.include[m.index] {
+            params.push("--cover")
+            params.push("${s.doc.keyframes[m.index].index},${m.x},${m.y},${m.w},${m.h}")
+        }
+    }
+    params
+}
+priv fn bindings(mut sh:ui.Window,p:Prefs) -> bool needs {ui.WindowHost} {
+    for id in 1..4 { let _ = sh.unregister_hotkey(id.to_u32()) }
+    let mods = ui.Mods {opt:true,shift:true,ctrl:p.alt}
+    let a = sh.register_hotkey(1,1,mods)
+    let b = sh.register_hotkey(2,21,mods)
+    let c = !p.paste || sh.register_hotkey(3,9,mods)
+    a && b && c
+}
+priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Clock} {
+    let job = s.pending.clone()
+    s.pending=""
+    let mac = std.os.target_os()==1
+    let dest = std.path.join(location(s.prefs),"cue-${cueframe.unique()}.scrawl")
+    if job=="prefs" {
+        std.sys.Fs.make_dir_all(cueframe.library()) ?? return []
+        if !cueframe.save(prefs_file(),std.json.encode(s.prefs)) { s.notice="Could not save preferences" }
+        populate(mut s)
+        if mac && !bindings(mut sh,s.prefs) { s.notice="Shortcut unavailable. Try the Control modifier in settings." }
+    }
+    if job=="repaint" { repaint(mut sh,mut s) }
+    if job=="library" { populate(mut s) }
+    if job=="switch" { let path=s.roots[s.entry].clone();swap(mut sh,mut s,path) }
+    if job=="pin" {
+        if s.root==std.path.join(cueframe.assets(),"Example") { s.notice="Example is already protected";return [] }
+        let pin=cueframe.unpin(s.root,s.pinned)
+        s.notice=pin.error.clone()
+        populate(mut s)
+    }
+    if job=="folder" {
+        let path=pick(["folder"])
+        if !path.is_empty() { s.prefs.folder=path;s.pending="prefs" }
+    }
+    if job=="mic" {
+        let devices=pick(["mic"]).split("\n")
+        let next=""
+        let take=s.prefs.device.is_empty()
+        for row in devices {
+            if take { next=row.clone();break }
+            if row==s.prefs.device { take=true }
+        }
+        s.prefs.device=next
+        s.pending="prefs"
+    }
+    if job=="permission" { let _ = request("/usr/bin/open",["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]) }
+    if job=="releases" { let _ = request("/usr/bin/open",["https://github.com/Vijay-Duke/cueframe/releases"]) }
+    if job=="play" || job=="reveal" {
+        let file = if job=="play" { s.doc.video.clone() } else { "summary.md" }
+        if file.is_empty() || file.contains("/") || file.contains("\\") || file.contains(":") || (job=="play" && !file.ends_with(".mp4") && !file.ends_with(".mov")) {
+            s.notice="No playable movie"
+            return []
+        }
+        let path=std.path.join(s.root,file)
+        if !cueframe.file(path) { s.notice="Media unavailable";return [] }
+        if mac { let _ = request("/usr/bin/open",if job=="play" { [path] } else { ["-R",path] }) }
+        else { let _ = cueframe.launch("explorer.exe",[if job=="play" { path } else { s.root.clone() }],"","") }
+    }
+    if job=="import" || job=="open" {
+        let path = if mac { pick([if job=="open" { "folder" } else { "open" }]) } else { s.query.clone() }
+        if path.is_empty() { s.notice="Enter a file path in Search";return [] }
+        if job=="open" { swap(mut sh,mut s,path);return [] }
+        return ["import",path,"--out",dest]
+    }
+    if job=="record" || job=="still" || job=="quick" {
+        if !mac { return ["record",dest,"--source","desktop","--duration","15"] }
+        let args:Vec<str> = [if job=="record" { "record" } else { "screenshot" },"--out",dest,"--duration","7200"]
+        let target=if job=="quick" { 1 } else { s.prefs.target }
+        if target==1 { args.push("--area") }
+        if target==2 { args.push("--window");args.push("pick") }
+        if target==3 { args.push("--recent") }
+        if target==4 { args.push("--iphone") }
+        if !s.prefs.mic { args.push("--silent") }
+        else if !s.prefs.device.is_empty() { args.push("--mic");args.push(s.prefs.device.split("\t")[0].clone()) }
+        if s.prefs.labels { args.push("--labels") }
+        if s.prefs.duck { args.push("--duck") }
+        if s.prefs.auto_copy { args.push("--clipboard") }
+        return args
+    }
+    if job=="video" || job=="report" || job=="sheet" {
+        if job=="video" && (!s.masks.is_empty() || chosen(s).len()!=s.photos.len()) { s.notice="Video uses all frames. Clear covers and include all frames first.";return [] }
+        if chosen(s).is_empty() { s.notice="Include at least one frame";return [] }
+        let ext=if job=="video" { "mp4" } else if job=="sheet" { "png" } else { "html" }
+        let out=if mac { pick(["save","Cueframe.$ext"]) } else { std.path.join(location(s.prefs),"Cueframe-${cueframe.unique()}.$ext") }
+        if out.is_empty() { return [] }
+        if job=="video" {
+            let params:Vec<str> = ["export",s.root.clone(),"--out",out]
+            if s.prefs.zoom { params.push("--zoom") }
+            return params
+        }
+        return share_args(s,out,job=="sheet")
+    }
+    if job=="paste" { return ["send",s.root.clone(),"--clipboard","--paste"] }
+    if job=="crop" { return ["autocrop",s.root.clone(),"--margin",s.query.clone(),"--out",dest] }
+    if job=="demo" { return ["demo","--out",dest] }
+    []
+}
+test "covers are exported only on selected images" {
+    let doc=cueframe.Capture {durationMs:1,keyframes:[cueframe.Frame {t:0,index:1,reason:"mark",file:"frames/x.png"}]}
+    let s=Review {doc:doc,title:"",root:".",photos:[],include:[true],masks:[Mask {index:0,x:0.1,y:0.2,w:0.4,h:0.1}]}
+    assert share_args(s,"a",true).contains("--cover")
+    s.include[0]=false
+    assert !share_args(s,"a",false).contains("--cover")
+}

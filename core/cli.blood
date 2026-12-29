@@ -6,13 +6,6 @@ priv fn usage() -> str {
     "cueframe-core record NEW.scrawl --source desktop|x11|test --duration SECONDS\ncueframe-core inspect BUNDLE [--json | --marks | --brief Bug|Review|Timeline]\ncueframe-core search BUNDLE PHRASE [--marks]\ncueframe-core verify BUNDLE\ncueframe-core report BUNDLE [--select 1,3] [--no-narration] > report.html\ncueframe-core plan BUNDLE [--at TIME|PHRASE | --mark N]\ncueframe-core rpc < request.json\n"
 }
 
-pub fn flag(a: Vec<str>, key: str) -> Option<str> {
-    for i in 0..a.len() {
-        if a[i] == key && i+1 < a.len() { return .Some(a[i+1].clone()) }
-    }
-    .None
-}
-
 pub fn frames_path(root: str, name: str) -> Option<str> needs { std.sys.Fs } {
     if !name.starts_with("frames/") || !name.ends_with(".png") { return .None }
     if name.contains("..") || name.contains("\\") || name.contains(":") || name.split("/").len() != 2 { return .None }

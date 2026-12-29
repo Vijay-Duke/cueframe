@@ -1,0 +1,135 @@
+namespace viewer
+
+priv fn change(mut s:Review,name:str) {
+    match name {
+        "moments" => {s.mode=0;s.query=""},
+        "library" => {s.mode=1;s.pending="library";s.query=""},
+        "settings" => s.mode=if s.mode==2 {0} else {2},
+        "compare" => {s.compare=!s.compare;if s.active==0 && s.photos.len()>1 {s.active=1}},
+        "only" => {
+            let reset=chosen(s)==[s.doc.keyframes[s.active].index]
+            for i in 0..s.include.len() { s.include[i]=reset || i==s.active }
+        },
+        "paths" => s.paths=!s.paths,
+        "undo" => { let m=s.masks.pop() ?? return;s.active=m.index;s.pending="repaint"},
+        _ => {
+            match name {
+                "target" => s.prefs.target=(s.prefs.target+1)%5,
+                "template" => s.prefs.mode=(s.prefs.mode+1)%4,
+                "mic" => s.prefs.mic=!s.prefs.mic,
+                "labels" => s.prefs.labels=!s.prefs.labels,
+                "auto" => s.prefs.auto_copy=!s.prefs.auto_copy,
+                "alt" => s.prefs.alt=!s.prefs.alt,
+                "paste" => s.prefs.paste=!s.prefs.paste,
+                "zoom" => s.prefs.zoom=!s.prefs.zoom,
+                "duck" => s.prefs.duck=!s.prefs.duck,
+                "days" => s.prefs.days=if s.prefs.days==0 {7} else if s.prefs.days==7 {30} else {0},
+                _ => return,
+            }
+            s.pending="prefs"
+        },
+    }
+}
+priv fn brief_text(s:Review) -> str {
+    let templates=["Brief","Bug","Review","Timeline"]
+    cueframe.brief(cueframe.Request {op:"brief",capture:s.doc.clone(),path:if s.paths {s.root.clone()} else {""},
+        template:templates[s.prefs.mode].clone(),narration:s.voice,selected:chosen(s)}).text
+}
+priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:Vec<str>) -> bool needs {ui.WindowHost,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Env} {
+    let dir=cueframe.scratch()
+    if dir.is_empty() {s.notice="No temporary space";return true}
+    defer cueframe.discard(dir)
+    let path=std.path.join(dir,"result")
+    let err=std.path.join(dir,"error")
+    let stop=std.path.join(dir,"finish")
+    let cmd=std.sys.command(cueframe.sibling("cueframe"))
+    cmd.args=params.clone()
+    let rec=params[0]=="record" || params[0]=="screenshot"
+    if rec && s.mac {cmd.args.push("--stop-file");cmd.args.push(stop.clone())}
+    let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.File {path:path.clone()},stderr:.File {path:err.clone()},own_group:false,reset_sigpipe:true}) ?? {
+        s.notice="Cannot start cueframe. Keep it next to the viewer."
+        return true
+    }
+    let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
+    let start=std.sys.Clock.now()
+    let keep=true
+    if rec && s.mac {sh.set_visible(false)}
+    s.busy=rec
+    let finished=false
+    loop {
+        if (std.sys.IoChild.try_wait(mut child) ?? break).is_some() { break }
+        let ms=(std.sys.Clock.now()-start)/1000000
+        s.notice=if rec && !finished {"Capturing    ${cueframe.clock(ms)}"} else {"Processing    ${cueframe.clock(ms)}"}
+        scene.invalidate()
+        let kind=scene.step_host(s,mut sh)
+        let _=sh.present(mut scene,kind,true)
+        if !sh.poll_inputs(64,mut events,mut scene,mut s,ui.OutlineText {}) {
+            let _=cueframe.save(stop,"finish")
+            keep=false
+            break
+        }
+        if rec && s.pending=="record" && ms>400 {let _=cueframe.save(stop,"finish");finished=true}
+        s.pending=""
+    }
+    let ok=std.sys.IoChild.wait(move child) ?? .Code {code:1}
+    if rec && s.mac {sh.set_visible(true)}
+    s.busy=false
+    let result=(std.sys.Fs.read_text(path) ?? "").trim()
+    if ok!=(.Code {code:0}) {
+        s.notice=(std.sys.Fs.read_text(err) ?? "Action failed").trim()
+    } else if cueframe.file(std.path.join(result,"scrawl.json")) {
+        swap(mut sh,mut s,result)
+    } else { s.notice="Saved  ·  $result" }
+    keep
+}
+
+pub fn main() -> u8 {
+    provide {std.sys.Host,ui.WindowHost} {
+        let args=std.os.args()
+        let snapshot=args.len()>=3 && args[1]=="--snapshot"
+        let mode:ui.SurfaceMode=if snapshot {.Headless {}} else {.Standard {min_w_pt:1230.0,min_h_pt:788.0}}
+        let sh=ui.Window.open(1270.0,810.0,"Cueframe",.Dark,mode)
+        defer sh.close()
+        if !sh.is_open() {return 2}
+        let prefs=if snapshot { Prefs {} } else { cueframe.json_file<Prefs>(prefs_file()) ?? Prefs {} }
+        prefs.mode=prefs.mode%4
+        prefs.target=prefs.target%5
+        let example=std.path.join(cueframe.assets(),"Example")
+        let root=if args.is_empty() || args[0].starts_with("-") {cueframe.library_items(location(prefs)).get_cloned(0) ?? example.clone()} else {args[0].clone()}
+        let s=load(mut sh,root) ?? load(mut sh,example) ?? return 3
+        s.mac=std.os.target_os()==1
+        s.prefs=prefs
+        if !snapshot {
+            populate(mut s)
+            if s.mac && !bindings(mut sh,s.prefs) {s.notice="Some shortcuts unavailable. Choose Control in Settings."}
+            if s.root==example {s.notice="Try the example. Drag to cover details, then export a report. Record starts a new capture."}
+        }
+        let scene=ui.Scene.open<Action>(4096,1270.0,810.0)
+        defer scene.close()
+        let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
+        let next=std.sys.Clock.now()
+        loop {
+            let kind=scene.step_host(s,mut sh)
+            let _=sh.present(mut scene,kind,true)
+            if snapshot {return if sh.screenshot(args[2]) {0} else {4}}
+            if !sh.poll_inputs(40,mut events,mut scene,mut s,ui.OutlineText {}) {break}
+            if s.copy_requested {
+                s.copy_requested=false
+                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if sh.clipboard_write(brief_text(s)) {"Copied to clipboard"} else {"Clipboard unavailable"}
+                scene.invalidate()
+            }
+            if !s.pending.is_empty() {
+                let params=more(mut sh,mut s)
+                if !params.is_empty() && !worker(mut s,mut sh,mut scene,params) {break}
+                scene.invalidate()
+            }
+            if std.sys.Clock.now()>=next {
+                next=std.sys.Clock.now()+3600000000000
+                if s.prefs.days>0 && s.prefs.folder.is_empty() {
+                    let _=cueframe.clean_library(["clean","--days","${s.prefs.days}"])
+                }
+            }
+        }
+        0
+    }
+}

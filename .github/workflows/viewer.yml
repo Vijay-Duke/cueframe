@@ -1,7 +1,7 @@
 name: Build Blood viewer
 on:
   push:
-    paths: ['viewer/**', 'core/**', 'scripts/viewer.py', '.github/workflows/viewer.yml']
+    paths: ['viewer/**', 'core/**', 'engine/**', 'scripts/viewer.py', '.github/workflows/viewer.yml']
   workflow_dispatch:
 permissions:
   contents: read

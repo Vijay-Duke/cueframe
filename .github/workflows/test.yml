@@ -38,6 +38,7 @@ jobs:
       - name: Check native app and recording fixtures
         if: runner.os == 'macOS'
         run: |
+          brew install ffmpeg qrencode
           scripts/build.sh
           python3 tests/integration.py
       - uses: actions/upload-artifact@v4

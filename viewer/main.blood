@@ -1,6 +1,5 @@
 namespace viewer
 
-@derive(Copy, Eq)
 pub enum Action {
     Jump { index: u64 }
     Next
@@ -9,6 +8,11 @@ pub enum Action {
     Include
     Voice
     Copy
+    Job {name:str}
+    Query {value:str}
+    Field {name:str}
+    Library {index:u64}
+    Cover {box:Mask}
     Quit
 }
 
@@ -30,6 +34,19 @@ pub struct Review {
     voice: bool = true
     copy_requested: bool = false
     notice: str = ""
+    prefs:Prefs = Prefs {}
+    pending:str = ""
+    entry:u64 = 0
+    titles:Vec<str> = []
+    roots:Vec<str> = []
+    query:str = ""
+    mode:u64 = 0
+    masks:Vec<Mask> = []
+    pinned:bool = false
+    paths:bool = false
+    compare:bool = false
+    busy:bool = false
+    mac:bool = true
 }
 
 priv fn color(value: u32) -> ui.Color {
@@ -79,6 +96,13 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
     let stage = v.style(panel(0x5a5688,14.0))
     let tile = v.style(panel(0x293e3d,9.0))
     let ids = chosen(s)
+    let style=v.style(button(s.pinned))
+    let target=["Screen","Area","Window","Last area","iPhone"]
+    let templates=["Brief","Bug","Review","Timeline"]
+    let matches=cueframe.review(cueframe.Request {op:"review",capture:s.doc.clone(),query:s.query.clone()}).times
+    v.key(.Hotkey(1),ui.Mods {},.Job("record"))
+    v.key(.Hotkey(2),ui.Mods {},.Job("quick"))
+    v.key(.Hotkey(3),ui.Mods {},.Job("paste"))
     v.key(.Left,ui.Mods {},.Back)
     v.key(.Right,ui.Mods {},.Next)
     v.key(.Space,ui.Mods {},.Include)
@@ -86,45 +110,120 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
     v.col("main",ui.Box { h: .Fill,style: bg,pad: ui.Insets.all(24.0),gap: 18.0 }) { mut v =>
         v.row("header",ui.Box { gap: 20.0, align: .Center }) { mut v =>
             v.label_styled("CUEFRAME",green)
-            v.label_styled(clip(s.title,53),heading)
+            v.col("name",ui.Box {w:.Fill}) { mut v => v.label_styled(clip(s.title,49),heading) }
+            if s.mac { v.button_styled("target",target[s.prefs.target],low,.Field("target")) }
+            v.button_styled("record",if s.busy { "Finish" } else if s.mac { "●   Record" } else { "●   Record 15 s" },mint,.Job("record"))
+            if s.mac { v.button_styled("shot","Screenshot",low,.Job("still")) }
+            v.button_styled("import","Import",low,.Job("import"))
+            v.button_styled("settings",if s.mode==2 { "Done" } else { "Settings" },low,.Field("settings"))
         }
         v.row("body",ui.Box { h: .Fill,gap: 20.0 }) { mut v =>
             v.col("content",ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
                 v.col("stage",ui.Box { h: .Fill, style: stage,align: .Center,justify: .Center }) { mut v =>
-                    let k = std.num.min(710.0 / pic.w,445.0 / pic.h)
-                    v.image("frame",ui.Size { w: pic.w*k,h: pic.h*k },pic.texture)
+                    if s.compare && s.active>0 {
+                        let pre=s.photos[s.active-1]
+                        let a=std.num.min(394.0/pre.w,385.0/pre.h)
+                        let b=std.num.min(394.0/pic.w,385.0/pic.h)
+                        v.row("pair",ui.Box {gap:12.0,align:.Center,justify:.Center}) {mut v =>
+                            v.image("previous",ui.Size {w:pre.w*a,h:pre.h*a},pre.texture)
+                            v.image("current",ui.Size {w:pic.w*b,h:pic.h*b},pic.texture)
+                        }
+                    } else {
+                        let k = std.num.min(802.0 / pic.w,428.0 / pic.h)
+                        v.image("frame",ui.Size { w: pic.w*k,h: pic.h*k },pic.texture)
+                        let idx=s.active
+                        v.on_drag { e =>
+                            if mask(idx,e) is .Some(m) { .Some(.Cover(m)) } else { .None }
+                        }
+                    }
                 }
                 v.row("controls",ui.Box { gap: 10.0,align: .Center }) { mut v =>
                     v.button_styled("back","Previous",low,.Back)
                     v.button_styled("next","Next",low,.Next)
                     v.label_styled("${cueframe.clock(f.t)}   /   ${cueframe.clock(s.doc.durationMs)}",sub)
                     v.label_styled("Frame ${f.index} of ${s.photos.len()}",normal)
+                    v.button_styled("play","Play",low,.Job("play"))
+                    v.button_styled("compare",if s.compare { "Single" } else { "Compare" },low,.Field("compare"))
                     v.button_styled("include",if s.include[s.active] { "Exclude frame" } else { "Include frame" },low,.Include)
+                }
+                v.row("share",ui.Box {gap:9.0,align:.Center}) {mut v =>
+                    v.button_styled("pin",if s.pinned { "★ Pinned" } else { "Pin" },style,.Job("pin"))
+                    v.button_styled("show","Show files",low,.Job("reveal"))
+                    v.button_styled("sheet","Sheet PNG",low,.Job("sheet"))
+                    v.button_styled("report","Report HTML",low,.Job("report"))
+                    v.button_styled("video","Video MP4",low,.Job("video"))
+                    if !s.masks.is_empty() { v.button_styled("undo","Undo cover (${s.masks.len()})",low,.Field("undo")) }
                 }
                 v.label_styled(clip(f.event,78),green)
                 v.label_styled(clip(f.said,85),normal)
-                v.label_styled(if s.notice.is_empty() { "Left / right   Navigate        Space   Include or exclude        Esc   Close" } else { s.notice.clone() },sub)
+                v.label_styled(if s.notice.is_empty() { "Drag over the image to hide details in PNG and HTML     ·     ←  →   Move     ·     Space   Include" } else { clip(s.notice,95) },sub)
             }
-            v.col("timeline",ui.Box { w: .Fixed(298.0),h: .Fill,pad: ui.Insets.all(16.0),gap: 13.0,style: side }) { mut v =>
-                v.row("tools",ui.Box { gap: 16.0,align: .Center }) { mut v =>
-                    v.label_styled("Moments",heading)
-                    v.button_styled("marks",if s.marks { "Show all" } else { "Marks only" },low,.Marks)
+            v.col("timeline",ui.Box { w: .Fixed(330.0),h: .Fill,pad: ui.Insets.all(16.0),gap: 13.0,style: side }) { mut v =>
+                v.row("tools",ui.Box { gap:10.0,align:.Center }) {mut v =>
+                    v.button_styled("moments","Moments",if s.mode==0 {mint} else {low},.Field("moments"))
+                    v.button_styled("library","Library",if s.mode==1 {mint} else {low},.Field("library"))
+                    if s.mode==0 { v.button_styled("marks",if s.marks { "All" } else { "Marks" },low,.Marks) }
                 }
+                if s.mode==2 {
+                    v.scroll("options",ui.Box {h:.Fill,gap:10.0}) {mut v =>
+                        v.label_styled("Recording",green)
+                        if s.mac {
+                            v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
+                            v.button_styled("input",if s.prefs.device.is_empty() {"Default input"} else {clip(s.prefs.device.split("\t").get_cloned(1) ?? "Input",30)},low,.Job("mic"))
+                            v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
+                            v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
+                            v.button_styled("key",if s.prefs.alt {"⌃⌥⇧ S / 4 / V"} else {"⌥⇧ S / 4 / V"},low,.Field("alt"))
+                            v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
+                            v.button_styled("permission","Recording permissions",low,.Job("permission"))
+                        }
+                        v.label_styled("Export and storage",green)
+                        v.button_styled("zoom",if s.prefs.zoom {"Follow activity"} else {"Static crop"},low,.Field("zoom"))
+                        v.button_styled("days",if s.prefs.days==0 {"Keep forever"} else {"Keep video ${s.prefs.days} days"},low,.Field("days"))
+                        if s.mac {
+                            v.button_styled("folder","Change library folder",low,.Job("folder"))
+                            v.button_styled("check","Check releases",low,.Job("releases"))
+                        }
+                        v.label_styled("Cueframe 0.2.0   /   Blood",sub)
+                    }
+                } else {
+                v.label_styled(if s.mode==1 {"Search recordings"} else {"Search words, time or action"},sub)
+                v.field("search","Search",s.query,ui.FieldSpec {style:low}) { move value => .Query(value) }
+                if s.mode==1 {
+                    v.scroll("recent",ui.Box {h:.Fill,gap:8.0}) {mut v =>
+                        for i in 0..s.titles.len() {
+                            let title=s.titles[i]
+                            if std.text.lower(title).contains(std.text.lower(s.query)) {
+                                v.button_styled("item-$i",clip(title,31),low,.Library(i))
+                            }
+                        }
+                        if s.titles.is_empty() {v.label_styled("Your first recording will appear here.",sub)}
+                    }
+                    v.button_styled("load","Open bundle",low,.Job("open"))
+                    v.button_styled("example","Create example",low,.Job("demo"))
+                } else {
                 v.scroll("frames",ui.Box { h: .Fill,gap: 6.0 }) { mut v =>
                     for i in 0..s.photos.len() {
                         let item = s.doc.keyframes[i]
+                        if !matches.contains(item.index) {continue}
                         if s.marks && item.reason != "mark" { continue }
                         let active = s.active == i
                         let check = if s.include[i] { "✓" } else { "–" }
                         v.col("row-$i",ui.Box { gap: 6.0,pad: ui.Insets.all(10.0),style: if active { tile } else { side } }) { mut v =>
-                            v.label_styled("$check   ${cueframe.clock(item.t)}     ${item.reason}     #${item.index}",if active { green } else { sub })
+                            v.label_styled("$check   ${cueframe.clock(item.t)}     ${item.reason.replace("_"," ")}     #${item.index}",if active { green } else { sub })
                             v.label_styled(clip(if item.said.is_empty() { item.event.clone() } else { item.said.clone() },28),normal)
                         }
                         v.on_click(.Jump { index: i })
                     }
                 }
+                v.row("template",ui.Box {gap:8.0}) {mut v =>
+                    v.button_styled("template",templates[s.prefs.mode],low,.Field("template"))
+                    v.button_styled("paths",if s.paths {"Paths on"} else {"Paths off"},low,.Field("paths"))
+                    v.button_styled("only","Only this",low,.Field("only"))
+                }
                 v.button_styled("audio",if s.voice { "Narration included" } else { "Narration hidden" },low,.Voice)
                 v.button_box("copy","Copy brief  ·  ${ids.len()} frames",.Fill,.Fixed(44.0),mint,.Copy)
+                }
+                }
             }
         }
     }
@@ -142,6 +241,11 @@ impl ui.App<Action> for Review {
             .Voice => s.voice = !s.voice,
             .Marks => s.marks = !s.marks,
             .Copy => s.copy_requested = true,
+            .Job {name} => s.pending=name.clone(),
+            .Query {value} => s.query=value.clone(),
+            .Library {index} => {s.entry=index;s.pending="switch"},
+            .Cover {box} => {s.masks.push(box.clone());s.pending="repaint";s.notice="Cover added to report and sheet. Original unchanged."},
+            .Field {name} => change(mut s,name),
             .Quit => cmds.quit(),
         }
     }
@@ -175,42 +279,6 @@ priv fn load(mut shell: ui.Window, root: str) -> Option<Review> needs { std.sys.
     let title = cueframe.review(cueframe.Request { op: "review",capture: doc.clone() }).text
     let include = Vec.filled<bool>(photos.len(),true)
     .Some(Review { doc: doc,root: root.clone(),photos: photos,active: start,title: title,include: include })
-}
-
-pub fn main() -> u8 {
-    provide { std.sys.Host,ui.WindowHost } {
-        let args = std.os.args()
-        if args.is_empty() {
-            std.sys.Stdio.eprintln("cueframe-viewer BUNDLE [--snapshot OUTPUT.png]")
-            return 1
-        }
-        let snapshot = args.len() == 3 && args[1] == "--snapshot"
-        let mode: ui.SurfaceMode = if snapshot { .Headless {} } else { .Standard { min_w_pt: 1130.0, min_h_pt: 720.0 } }
-        let sh = ui.Window.open(1150.0,740.0,"Cueframe",.Dark,mode)
-        defer sh.close()
-        if !sh.is_open() { return 2 }
-        let .Some(s) = load(mut sh,args[0]) else {
-            std.sys.Stdio.eprintln("Cannot open bundle or frame.")
-            return 3
-        }
-        let scene = ui.Scene.open<Action>(1024,1150.0,740.0)
-        defer scene.close()
-        let events = Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent { kind: 0,mods: 0,a: 0,b: 0,t_ns: 0 })
-        loop {
-            let kind = scene.step_host(s,mut sh)
-            let _ = sh.present(mut scene,kind,true)
-            if snapshot { return if sh.screenshot(args[2]) { 0 } else { 4 } }
-            if !sh.poll_inputs(33,mut events,mut scene,mut s,ui.OutlineText {}) { break }
-            if s.copy_requested {
-                s.copy_requested = false
-                let ids = chosen(s)
-                let data = cueframe.brief(cueframe.Request { op: "brief",capture: s.doc.clone(),path: s.root.clone(),narration: s.voice,selected: ids.clone() })
-                s.notice = if ids.is_empty() { "Include a frame first" } else if sh.clipboard_write(data.text) { "Copied to clipboard" } else { "Clipboard unavailable" }
-                scene.invalidate()
-            }
-        }
-        0
-    }
 }
 
 test "review navigation stops at ends and excludes hidden frames" {

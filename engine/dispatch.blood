@@ -16,6 +16,7 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
         args[1] = library_items(library()).get_cloned(0) ?? return bad("No captures yet")
     }
     let root = args.get_cloned(1) ?? ""
+    if op=="app" || op=="preview" { return studio(args) }
     if op == "demo" || op == "import" || op == "recover" || op == "reprocess" || op == "autocrop" {
         return create_bundle(root,args)
     }
