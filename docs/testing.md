@@ -12,11 +12,11 @@ The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e]
 | Win32 helper | Two unit tests passed. A disposable GitHub Windows desktop exercised the native overlay, captured a screenshot, recorded a desktop movie, and verified both bundles |
 | Integration suite | 30 passed locally, including two-way Scrawl compatibility |
 | Mac lifecycle | Launched the packaged app with an isolated library, opened Library through the menu channel, then quit |
-| Live capture | Earlier builds repeatedly recorded a three-second test window with no microphone, extracted frames and captured a screenshot. The Mac locked before the final live rerun. The latest delegate callback was tested separately |
+| Live capture | [macOS 15 on the release commit](https://github.com/Vijay-Duke/cueframe/actions/runs/52630958935/job/162868935529) recorded an isolated window without microphone input for 3,110 ms, extracted four frames, and verified a separate single-window screenshot. Earlier live tests passed locally. The local session was locked during the last rerun |
 | iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
 | Offline speech | Installed the two digest-pinned assets in a temporary folder. Parakeet recognized 23 timed words in its first bundled English test clip |
 | Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap |
-| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52630528662) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52630528355) used the release application sources. Linux captured a virtual X11 screen and exercised the AppImage CLI |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52630958935) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52631081142) used the release application sources. Linux captured a virtual X11 screen and exercised the AppImage CLI |
 
 The integration suite uses loopback servers for OpenCode, dev-site registration, Hex, and authenticated ingest. SSH and SCP commands are intercepted by local test programs. Tests also cover malformed paths, symlinks, invalid selections, audio alignment, HEVC, zoom, covers, compression, recovery, downloads, retention, retries, one-shot hooks and duplicate imports.
 
