@@ -1,0 +1,14 @@
+{
+  "originHash" : "752251014ad24276518440ca79852738efb3af10d8eb9885dc2407692223505d",
+  "pins" : [
+    {
+      "identity" : "scrawl",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kitlangton/scrawl.git",
+      "state" : {
+        "revision" : "706ea6e45ac4486781f566e0473e04d8da30101a"
+      }
+    }
+  ],
+  "version" : 3
+}

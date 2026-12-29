@@ -1,0 +1,39 @@
+namespace cueframe
+
+// One request per connection. Only the authenticated GET probe and the
+// length-delimited ScrawlKit body are accepted. Transport handles auth.
+pub fn ingest(header: str) -> ResultData {
+    if header.len() > 16384 { return ResultData { error: "Header too large" } }
+    let lines = header.split("\r\n")
+    if lines.is_empty() { return ResultData { error: "Empty request" } }
+    let parts = lines[0].split(" ")
+    if parts.len() != 3 || (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0") { return ResultData { error: "Invalid HTTP request" } }
+    let length: u64 = 0
+    let found = false
+    for i in 1..lines.len() {
+        let line = lines[i]
+        if line.is_empty() { continue }
+        let pos = line.find(":") ?? return ResultData { error: "Invalid header" }
+        let key = std.text.ascii_lower_str(line[0..pos].trim())
+        if key == "transfer-encoding" { return ResultData { error: "Use Content-Length" } }
+        if key == "content-length" {
+            if found { return ResultData { error: "Duplicate length" } }
+            found = true
+            length = std.num.parse_u64(line[pos+1..line.len()].trim()) ?? return ResultData { error: "Invalid length" }
+        }
+    }
+    if parts[0] == "GET" && length == 0 { return ResultData { text: "probe" } }
+    if parts[0] != "POST" || parts[1] != "/ingest" { return ResultData { error: "Unknown endpoint" } }
+    if length <= 4 || length > 262144000 { return ResultData { error: "Invalid body size" } }
+    ResultData { text: "ingest", times: [length] }
+}
+
+test "ingest accepts only framed uploads" {
+    assert ingest("POST /ingest HTTP/1.1\r\ncontent-length: 42").times == [42]
+    assert ingest("GET / HTTP/1.0").text == "probe"
+    assert !ingest("POST /ingest HTTP/1.1\r\nContent-Length: 4").error.is_empty()
+    assert !ingest("POST /ingest HTTP/1.1\r\nContent-Length: 262144001").error.is_empty()
+    assert !ingest("POST /ingest HTTP/1.1\r\nContent-Length: 50\r\nContent-length: 70").error.is_empty()
+    assert !ingest("POST /ingest HTTP/1.1\r\nTransfer-Encoding: chunked").error.is_empty()
+    assert !ingest("POST /else HTTP/1.1\r\nContent-Length: 50").error.is_empty()
+}

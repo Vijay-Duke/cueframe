@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleDisplayName</key><string>Cueframe</string>
 <key>CFBundleName</key><string>Cueframe</string>
+<key>CFBundleIconFile</key><string>Cueframe</string>
 <key>CFBundleIdentifier</key><string>io.github.vijay-duke.cueframe</string>
 <key>CFBundleExecutable</key><string>cueframe</string>
 <key>CFBundlePackageType</key><string>APPL</string>

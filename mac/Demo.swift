@@ -55,7 +55,7 @@ func board(_ t:Int) throws -> CGImage {
 func demo(_ root:URL) async throws -> Object {
     let writer = try AVAssetWriter(outputURL:root.file("recording.mp4"),fileType:.mp4)
     let input = AVAssetWriterInput(mediaType:.video,outputSettings:[
-        AVVideoCodecKey:AVVideoCodecType.h264, AVVideoWidthKey:1280, AVVideoHeightKey:800])
+        AVVideoCodecKey:AVVideoCodecType.h264, AVVideoWidthKey:1280, AVVideoHeightKey:800, AVVideoCompressionPropertiesKey:[AVVideoAllowFrameReorderingKey:false]])
     let buffers = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
         kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
         kCVPixelBufferWidthKey as String:1280,kCVPixelBufferHeightKey as String:800])
@@ -63,7 +63,7 @@ func demo(_ root:URL) async throws -> Object {
     guard writer.startWriting() else { throw HelperError("Cannot start the demo encoder.") }
     writer.startSession(atSourceTime:.zero)
     let context = CIContext()
-    for tick in [0,17,44,73,89] {
+    for tick in [0,17,44,73,88,89] {
         var pixel:CVPixelBuffer?
         guard let pool = buffers.pixelBufferPool,CVPixelBufferPoolCreatePixelBuffer(nil,pool,&pixel) == 0,let pixel else {
             throw HelperError("Cannot allocate video buffer.")

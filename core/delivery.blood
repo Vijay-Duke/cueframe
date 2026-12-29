@@ -1,0 +1,88 @@
+namespace cueframe
+
+@derive(std.Json)
+pub struct Delivery {
+    session: str = ""
+    recorded: str = ""
+    reroute: bool = false
+    attachment: str = ""
+    status: u64 = 0
+    attempts: u64 = 0
+    age: u64 = 0
+}
+
+@derive(std.Json)
+priv struct Attachment {
+    uri: str
+    name: str = "contact-sheet.png"
+    description: str = "Cueframe recording overview"
+}
+
+@derive(std.Json)
+priv struct Prompt {
+    text: str
+    delivery: str = "queue"
+    files: Vec<Attachment>
+}
+
+pub fn destination(d: Delivery) -> ResultData {
+    let id = if d.session.is_empty() { d.recorded.clone() } else { d.session.clone() }
+    if !id.starts_with("ses") || id.len() < 4 || id.len() > 200 {
+        return ResultData { error: "Provide an OpenCode session ID with --session" }
+    }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '_' && b != '-' {
+            return ResultData { error: "Invalid session ID" }
+        }
+    }
+    if !d.recorded.is_empty() && !d.reroute && d.recorded != id {
+        return ResultData { error: "Different recorded recipient. Check the destination and pass --reroute to change it." }
+    }
+    ResultData { text: id }
+}
+
+pub fn prompt(r: Request) -> ResultData {
+    let dest = destination(r.delivery)
+    if !dest.error.is_empty() { return dest }
+    let b = brief(r)
+    if !b.error.is_empty() { return b }
+    let files: Vec<Attachment> = []
+    if r.delivery.attachment.starts_with("file:///") && r.selected.is_empty() {
+        files.push(Attachment { uri: r.delivery.attachment.clone() })
+    }
+    let p = Prompt { text: b.text, files: files }
+    ResultData { text: std.json.encode(p) }
+}
+
+// Distinguish rejection from temporary unavailability. Retry only explicit
+// failures. Ambiguous responses must be reconciled by the sender.
+pub fn retry(d: Delivery) -> ResultData {
+    if d.status >= 200 && d.status < 300 { return ResultData { text: "sent" } }
+    if d.age >= 86400 || (d.status < 500 && d.status != 429 && d.status != 408 && d.status != 0) {
+        return ResultData { text: "failed" }
+    }
+    let delay: u64 = 15
+    for _i in 0..std.num.min(d.attempts,7) { delay *= 2 }
+    delay = std.num.min(1800,delay)
+    if delay + d.age >= 86400 { return ResultData { text: "failed" } }
+    ResultData { text: "queued", times: [delay] }
+}
+
+test "validate destination and prohibit silent rerouting" {
+    assert destination(Delivery { session: "ses_test" }).text == "ses_test"
+    assert !destination(Delivery { session: "ses_../bad" }).error.is_empty()
+    assert !destination(Delivery { session: "ses_x", recorded: "ses_original" }).error.is_empty()
+    assert destination(Delivery { recorded: "ses_y" }).text == "ses_y"
+    assert destination(Delivery { session: "ses_x", recorded: "ses_original", reroute: true }).text == "ses_x"
+}
+
+test "reject permanent failures and cap backoff" {
+    assert retry(Delivery { status: 400 }).text == "failed"
+    assert retry(Delivery { status: 403 }).text == "failed"
+    assert retry(Delivery { status: 200 }).text == "sent"
+    assert retry(Delivery { status: 429 }).times == [15]
+    assert retry(Delivery { status: 503,attempts: 2 }).times == [60]
+    assert retry(Delivery { status: 500,attempts: 30 }).times == [1800]
+    assert retry(Delivery { status: 500,age: 86400 }).text == "failed"
+}

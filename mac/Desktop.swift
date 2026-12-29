@@ -66,6 +66,7 @@ import Carbon.HIToolbox
         studio.bind()
         if arguments.contains("--record") { studio.record("display") }
         if arguments.contains("--iphone") { studio.record("device") }
+        Timer.scheduledTimer(withTimeInterval:15,repeats:true) { _ in Task { await DeliveryQueue.shared.poll() } }
         maintenance()
         cleanup = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in
             Task { @MainActor in self?.maintenance() }

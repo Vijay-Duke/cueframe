@@ -10,6 +10,9 @@ if [ "${SKIP_BLOOD:-}" != 1 ]; then
 fi
 swiftc -j 8 -swift-version 5 -target arm64-apple-macos15 -import-objc-header build/cue.h mac/*.swift build/apple/*.swift build/libcue.a -o "$app/MacOS/cueframe" "$@"
 cp mac/Info.plist "$app/"
+mkdir -p build/Cueframe.iconset
+swift scripts/Icon.swift
+iconutil -c icns build/Cueframe.iconset -o "$app/Resources/Cueframe.icns"
 cp docs/Scrawl-LICENSE "$app/Resources/"
 cp skills/cueframe/SKILL.md "$app/Resources/"
 codesign --force -s - build/Cueframe.app

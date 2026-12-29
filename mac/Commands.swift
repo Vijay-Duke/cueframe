@@ -20,12 +20,16 @@ Cueframe 0.1.0    Screen evidence for coding agents
   cueframe retranscribe BUNDLE [--command /path/to/transcriber]
   cueframe recover BUNDLE                     Complete an interrupted capture
   cueframe send BUNDLE --clipboard            Copy the brief and contact sheet
+  cueframe send BUNDLE --session ID [--dry-run] [--retry] [--reroute]
   cueframe pin BUNDLE [--off]                 Protect from cleanup
   cueframe clean [--dry-run] [--days 7|30]    Move expired files to Trash
   cueframe devices | mic list|watch|set ID | skill | doctor
   cueframe speech-model [--install] [--locale ID]
 
-With Scrawl installed: serve, link, route, hex, send --session, autocrop --serve.
+  cueframe serve [--port 47777] [--transcribe]
+  cueframe link --scheme NAME --url BASE [--qr FILE.png]
+
+With Scrawl installed: serve --usb, route, hex, remote delivery with --scrawl, autocrop --serve.
 BUNDLE can be latest. Times accept M:SS, fractional seconds and milliseconds.
 """
 
@@ -204,8 +208,10 @@ func cli(_ args:[String]) async throws {
         _ = try await importMovie(movie,json.exists ? json:nil,root,voice:!args.contains("--no-transcribe"))
         print(root.path)
     case "clean": try clean(Int(option("--days",in:args) ?? "") ?? prefs.integer(forKey:"days"),args.contains("--dry-run"))
-    case "serve","route","link","hex","lab","tune","fixture","capture-sim","autocrop-eval","windows","sck-probe": try compatibility(args)
-    case "send" where !args.contains("--clipboard"),"autocrop" where args.contains("--serve"): try compatibility(args)
+    case "serve" where !args.contains("--usb") && !args.contains("--scrawl"): try await serve(args)
+    case "link" where args.contains("--url") && !args.contains("--scrawl"): try setupLink(args)
+    case "serve","route","link","hex","lab","tune","fixture","capture-sim","autocrop-eval","windows","sck-probe": try compatibility(args.filter{$0 != "--scrawl"})
+    case "send" where args.contains("--scrawl"),"autocrop" where args.contains("--serve"): try compatibility(args.filter{$0 != "--scrawl"})
     default:
         guard let name = rest.first,!name.hasPrefix("-") else { throw HelperError("Supply a bundle path or latest. Run cueframe --help.") }
         let root = try resolve(name)
@@ -229,7 +235,8 @@ func cli(_ args:[String]) async throws {
             else { print(try agentText(doc,root,["template":option("--brief",in:args) ?? "Brief"])) }
         case "frames","zoom": print(try extract(root,doc,args).path)
         case "pin": try pin(root,!args.contains("--off"))
-        case "send": copyBrief(try agentText(doc,root),image:try root.child("contact-sheet.png"))
+        case "send" where args.contains("--clipboard"): copyBrief(try agentText(doc,root),image:try root.child("contact-sheet.png"))
+        case "send": print(try await DeliveryQueue.shared.send(root,args))
         case "export":
             let dest = output.map{URL(fileURLWithPath:$0)} ?? fm.urls(for:.moviesDirectory,in:.userDomainMask)[0].file(root.deletingPathExtension().lastPathComponent+".mp4")
             try await exportMovie(root,doc,dest,args)

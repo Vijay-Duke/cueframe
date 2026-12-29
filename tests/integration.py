@@ -1,5 +1,10 @@
 """Local fixtures only. Never post to a session or open the user's recordings."""
 import base64
+import http.client
+import socket
+import secrets
+import struct
+import time
 import json
 import os
 from pathlib import Path
@@ -8,6 +13,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 APP = HERE / "build/cueframe"
@@ -48,6 +56,86 @@ class Integration(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_ingest(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port = sock.getsockname()[1]
+        token = secrets.token_hex(24)
+        home = self.d/"receiver"
+        with patch.dict(os.environ,CUEFRAME_HOME=str(home),CUEFRAME_INGEST_TOKEN=token):
+            qr = self.d/"link.png"
+            link = cue("link","--scheme","example","--url",f"http://127.0.0.1:{port}","--qr",qr)
+            self.assertTrue(link.startswith("example://scrawl?"))
+            self.assertGreater(png(qr)[0],100)
+            proc = subprocess.Popen([APP,"serve","--port",str(port)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            try:
+                def request(body=None,auth=token):
+                    conn = http.client.HTTPConnection("127.0.0.1",port,timeout=20)
+                    try:
+                        conn.request("GET" if body is None else "POST","/ingest",body,{"Authorization":"Bearer "+auth})
+                        response = conn.getresponse()
+                        return response.status,json.loads(response.read())
+                    finally:
+                        conn.close()
+                for i in range(100):
+                    if proc.poll() is not None: self.fail(proc.stderr.read().decode())
+                    try:
+                        self.assertEqual(request(auth="bad")[0],401)
+                        break
+                    except ConnectionRefusedError: time.sleep(0.05)
+                self.assertEqual(request()[0],200)
+                self.assertEqual(request(b"12345")[0],400)
+                log = json.dumps({"app":"TestApp","markers":[1.0]}).encode()
+                body = struct.pack(">I",len(log))+log+self.movie.read_bytes()
+                for _ in range(2):
+                    status,reply = request(body)
+                    self.assertEqual(status,200)
+                    self.assertFalse(reply["delivered"])
+                self.assertEqual(len(list(home.glob("*.scrawl"))),1)
+                self.assertEqual(manifest(next(home.glob("*.scrawl")))["target"]["app"],"TestApp")
+            finally:
+                proc.terminate()
+                proc.communicate(timeout=5)
+
+    def test_delivery(self):
+        dest = self.d/"delivery.scrawl"
+        shutil.copytree(self.root,dest)
+        records = []
+        class Stub(BaseHTTPRequestHandler):
+            def do_POST(self):
+                records.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(503 if len(records)==1 else 200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+            def log_message(self,*a): pass
+        with HTTPServer(("127.0.0.1",0),Stub) as server:
+            thread = threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+
+            queue = self.d/"outbox"
+            with patch.dict(os.environ,CUEFRAME_OPENCODE_PORT=str(server.server_port),OPENCODE_PASSWORD="",CUEFRAME_OUTBOX=str(queue)):
+                cmd = ["send",dest,"--session","ses_mock"]
+                self.assertEqual(json.loads(cue(*cmd,"--dry-run"))["delivery"],"queue")
+                self.assertEqual(records,[])
+                self.assertIn("Queued",cue(*cmd,"--retry"))
+                receipt = next(queue.glob("*.json"))
+                self.assertEqual(json.loads(receipt.read_text())["attempts"],1)
+                self.assertIn("Sent",cue(*cmd))
+                self.assertIn("reroute",cue("send",dest,"--session","ses_wrong",ok=False))
+                self.assertEqual(len(records),2)
+                self.assertEqual(records[1][0],"/api/session/ses_mock/prompt")
+                self.assertTrue(records[1][1]["files"][0]["uri"].endswith("contact-sheet.png"))
+                server.shutdown()
+
+    def test_portable_cli(self):
+        tool = HERE/"build/cueframe-core"
+        self.assertIn("OK",run(tool,"verify",self.root))
+        self.assertIn("#4",run(tool,"search",self.root,"twice"))
+        self.assertIn("data:image/png",run(tool,"report",self.root,"--select","2"))
+        self.assertIn("Invalid frame selection",run(tool,"inspect",self.root,"--select","0",ok=False))
+        self.assertNotIn("twice",run(tool,"inspect",self.root,"--no-narration"))
+        self.assertEqual(len(json.loads(run(tool,"plan",self.root,"--mark",2))["times"]),9)
 
     def test_demo(self):
         self.assertEqual(self.doc["durationMs"],9000)
@@ -166,10 +254,12 @@ class Integration(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg"),"requires ffmpeg")
     def test_audio(self):
         movie = self.d/"audio.mp4"
-        run("ffmpeg","-loglevel","error","-i",self.movie,"-f","lavfi","-i","anullsrc=r=16000:cl=mono","-t","9","-c:v","copy","-c:a","aac",movie)
+        run("ffmpeg","-loglevel","error","-i",self.movie,"-f","lavfi","-i","anullsrc=r=16000:cl=mono","-t","9","-vf","fps=10","-c:v","libx264","-preset","ultrafast","-c:a","aac",movie)
         wrapper = self.d/"transcriber"
         wrapper.write_text('#!/bin/sh\ntest -s "$1" || exit 2\necho \'{"text":"Local transcript","segments":[{"t0":100,"t1":200,"text":"Local transcript"}]}\'\n')
         wrapper.chmod(0o700)
+        source = json.loads(run("ffprobe","-loglevel","error","-show_streams","-of","json",movie))["streams"]
+        for stream in source: self.assertAlmostEqual(float(stream["duration"]),9,delta=0.05)
         dest = self.d/"audio.scrawl"
         cue("import",movie,"--no-transcribe","--out",dest)
         cue("retranscribe",dest,"--command",wrapper)
@@ -177,7 +267,11 @@ class Integration(unittest.TestCase):
         self.assertIn("Local transcript",cue("inspect",dest))
         out = self.d/"audio-out.mp4"
         cue("export",dest,"--size",320,"--fps",8,"--out",out)
-        self.assertIn("aac",run("ffprobe","-loglevel","error","-show_streams",out))
+        streams = json.loads(run("ffprobe","-loglevel","error","-show_streams","-of","json",out))["streams"]
+        audio = next(s for s in streams if s["codec_name"]=="aac")
+        video = next(s for s in streams if s["codec_type"]=="video")
+        self.assertLess(abs(float(audio["duration"])-float(video["duration"])),0.15)
+        self.assertLess(abs(float(audio["start_time"])-float(video["start_time"])),0.15)
 
     @unittest.skipUnless(SC.exists(),"requires Scrawl 0.3.15")
     def test_interoperability(self):
