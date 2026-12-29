@@ -220,8 +220,14 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("permission","Recording permissions",low,.Job("permission"))
                         }
                         v.label_styled("Export and storage",green)
+                        v.row("margin",ui.Box {gap:12.0,align:.Center}) {mut v =>
+                            v.button_styled("decrease","−",low,.Field("less"))
+                            v.label_styled("Margin  ${s.prefs.margin}%",normal)
+                            v.button_styled("increase","+",low,.Field("more"))
+                        }
                         v.button_styled("autocrop","Rebuild with activity crop",low,.Job("crop"))
                         if s.mac {
+                            v.button_styled("shrink",if s.prefs.compress {"Compress iPhone after 1 min"} else {"Keep original iPhone movies"},low,.Field("compress"))
                             v.button_styled("login","Toggle launch at login",low,.Job("login"))
                             v.button_styled("install","Install command-line tool",low,.Job("install"))
                         }

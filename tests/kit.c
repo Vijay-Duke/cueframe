@@ -23,6 +23,8 @@ int main(int argc, char **argv) {
   assert(!cue_commit());
   assert(cue_pack(base));
   assert(!cue_submit(base,"http://localhost:9000","short"));
+  assert(!cue_delivery(base,"http://localhost:9000","short"));
+  cue_delivery_off();
   assert(!blood_last_trap_code());
   puts("Timeline, touches, markers, strokes and outbox passed");
   return 0;

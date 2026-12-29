@@ -16,6 +16,8 @@ pub struct Prefs {
     device:str = ""
     zoom:bool = true
     duck:bool = false
+    compress:bool = false
+    margin:u64 = 16
 }
 pub struct Mask {
     index:u64
@@ -60,7 +62,7 @@ priv fn request(binary:str,params:Vec<str>) -> str needs {std.sys.Process} {
 priv fn pick(options:Vec<str>) -> str needs {std.sys.Process} {
     request(cueframe.sibling("cueframe-apple"),options)
 }
-priv fn prefs_file() -> str needs {std.sys.Env} { std.path.join(cueframe.library(),".studio.json") }
+priv fn prefs_file() -> str needs {std.sys.Env} { std.path.join(cueframe.default_library(),".studio.json") }
 priv fn location(p:Prefs) -> str needs {std.sys.Env,std.sys.Fs} {
     if cueframe.directory(p.folder) { p.folder.clone() } else { cueframe.library() }
 }
@@ -133,7 +135,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     let dest = std.path.join(location(s.prefs),"cue-${cueframe.unique()}.scrawl")
     if job=="prefs" {
         if code(s.prefs.record_key)==999 || code(s.prefs.paste_key)==999 {s.notice="Choose a shortcut letter";return []}
-        std.sys.Fs.make_dir_all(cueframe.library()) ?? return []
+        std.sys.Fs.make_dir_all(cueframe.default_library()) ?? return []
         if !cueframe.save(prefs_file(),std.json.encode(s.prefs)) { s.notice="Could not save preferences" }
         populate(mut s)
         if mac && !bindings(mut sh,s.prefs) { s.notice="Shortcut unavailable. Try the Control modifier in settings." }
@@ -213,6 +215,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         let ext=if job=="video" { "mp4" } else if job=="sheet" { "png" } else { "html" }
         let out=if mac { pick(["save","Cueframe.$ext"]) } else { std.path.join(location(s.prefs),"Cueframe-${cueframe.unique()}.$ext") }
         if out.is_empty() { return [] }
+        if !mac {std.sys.Fs.make_dir_all(location(s.prefs)) ?? return []}
         if job=="video" {
             let params:Vec<str> = ["export",s.root.clone(),"--out",out]
             if s.prefs.zoom { params.push("--zoom") }
@@ -224,7 +227,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         let latest=cueframe.library_items(location(s.prefs)).get_cloned(0) ?? return []
         return ["send",latest,"--clipboard","--paste"]
     }
-    if job=="crop" { return ["autocrop",s.root.clone(),"--margin",if s.query.is_empty() {"0.16"} else {s.query.clone()},"--out",dest] }
+    if job=="crop" { return ["autocrop",s.root.clone(),"--margin","${s.prefs.margin.to_f64()/100.0}","--out",dest] }
     if job=="demo" { return ["demo","--out",dest] }
     []
 }

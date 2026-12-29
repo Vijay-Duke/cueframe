@@ -30,6 +30,9 @@ priv fn change(mut s:Review,name:str) {
                 "alt" => s.prefs.alt=!s.prefs.alt,
                 "paste" => s.prefs.paste=!s.prefs.paste,
                 "zoom" => s.prefs.zoom=!s.prefs.zoom,
+                "compress" => s.prefs.compress=!s.prefs.compress,
+                "more" => s.prefs.margin=std.num.min(50,s.prefs.margin+2),
+                "less" => s.prefs.margin=s.prefs.margin-std.num.min(2,s.prefs.margin),
                 "duck" => s.prefs.duck=!s.prefs.duck,
                 "days" => s.prefs.days=if s.prefs.days==0 {7} else if s.prefs.days==7 {30} else {0},
                 _ => return,
@@ -105,6 +108,7 @@ pub fn main() -> u8 {
         let prefs=if snapshot { Prefs {} } else { cueframe.json_file<Prefs>(prefs_file()) ?? Prefs {} }
         prefs.mode=prefs.mode%4
         prefs.target=prefs.target%5
+        prefs.margin=std.num.min(prefs.margin,50)
         let example=std.path.join(cueframe.assets(),"Example")
         let root=if args.is_empty() || args[0].starts_with("-") {cueframe.library_items(location(prefs)).get_cloned(0) ?? example.clone()} else {args[0].clone()}
         let s=load(mut sh,root) ?? load(mut sh,example) ?? return 3
@@ -121,6 +125,8 @@ pub fn main() -> u8 {
         let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
         let next=std.sys.Clock.now()
         let retry=next
+        let shrink=next+60000000000
+        let attempted:Set<str> = Set.new()
         if snapshot && args.contains("--settings") {s.mode=2}
         if snapshot && args.contains("--edit") {s.edit=true}
         if snapshot && args.contains("--exercise") {
@@ -194,9 +200,21 @@ pub fn main() -> u8 {
                     if !worker(mut s,mut sh,mut scene,["retry"]) {break}
                 }
             }
+            if s.prefs.compress && std.sys.Clock.now()>=shrink {
+                shrink=std.sys.Clock.now()+60000000000
+                for dir in cueframe.library_items(location(s.prefs)) {
+                    if attempted.contains(dir) || !cueframe.file(std.path.join(dir,"recording.mov")) || cueframe.exists(std.path.join(dir,".pinned")) {continue}
+                    let doc=cueframe.json_file<cueframe.Capture>(std.path.join(dir,"scrawl.json")) ?? continue
+                    if doc.device.capture!="mirror" || cueframe.stamp()-doc.createdAtMs<60000 {continue}
+                    let _=attempted.insert(dir.clone())
+                    if !worker(mut s,mut sh,mut scene,["compress-phone",dir.clone()]) {return 0}
+                    if dir==s.root {s.doc=cueframe.json_file<cueframe.Capture>(std.path.join(dir,"scrawl.json")) ?? doc.clone()}
+                    break
+                }
+            }
             if std.sys.Clock.now()>=next {
                 next=std.sys.Clock.now()+3600000000000
-                if s.prefs.days>0 && s.prefs.folder.is_empty() {
+                if s.prefs.days>0 {
                     let _=cueframe.clean_library(["clean","--days","${s.prefs.days}"])
                 }
             }

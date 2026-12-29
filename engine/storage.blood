@@ -57,8 +57,15 @@ pub fn assets() -> str needs {std.sys.Process,std.sys.Fs} {
     }
     ""
 }
-pub fn library() -> str needs {std.sys.Env} {
+pub fn default_library() -> str needs {std.sys.Env} {
     std.sys.Env.var("CUEFRAME_HOME") ?? std.path.join(home(),"Library/Application Support/Cueframe/Captures")
+}
+@derive(std.Json)
+priv struct LibrarySettings {folder:str=""}
+pub fn library() -> str needs {std.sys.Fs,std.sys.Env} {
+    let base=default_library()
+    let prefs=json_file<LibrarySettings>(std.path.join(base,".studio.json")) ?? return base
+    if !prefs.folder.is_empty() && directory(prefs.folder) {prefs.folder.clone()} else {base}
 }
 pub fn library_items(root:str) -> Vec<str> needs {std.sys.Fs} {
     let rows = std.sys.Fs.list(root) ?? return []

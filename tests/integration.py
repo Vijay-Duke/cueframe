@@ -71,6 +71,43 @@ class Integration(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def test_usb(self):
+        pending=self.d/"queue"
+        pending.mkdir()
+        timeline=json.dumps({"app":"Test device","markers":[1.3]}).encode()
+        payload=struct.pack(">I",len(timeline))+timeline+self.movie.read_bytes()
+        (pending/"take.pending").write_bytes(payload)
+        with patch.dict(os.environ,CUEFRAME_HOME=str(self.d/"received")):
+            for _ in range(2):
+                self.assertIn("Verified 1",cue("usb","--from-directory",pending))
+            entries=list((self.d/"received").glob("*.scrawl"))
+            self.assertEqual(len(entries),1)
+            self.assertEqual(manifest(entries[0])["target"]["app"],"Test device")
+            (pending/"bad.pending").write_bytes(b"file")
+            cue("usb","--from-directory",pending,ok=False)
+
+    def test_library_setting(self):
+        d=self.d/"configured"
+        d.mkdir()
+        folder=self.d/"custom"
+        folder.mkdir()
+        with patch.dict(os.environ,CUEFRAME_HOME=str(d)):
+            (d/".studio.json").write_text(json.dumps({"folder":str(folder)}))
+            self.assertEqual(Path(cue("demo")).parent,folder)
+            self.assertIn("OK",cue("verify","latest"))
+            (d/".studio.json").write_text(json.dumps({"folder":str(self.d/"missing")}))
+            self.assertEqual(Path(cue("demo")).parent,d)
+
+    def test_downloads(self):
+        home=self.d/"fixture"
+        d=home/"Downloads"
+        d.mkdir(parents=True)
+        shutil.copy(self.movie,d/"example.mp4")
+        with patch.dict(os.environ,HOME=str(home)):
+            cue("import","latest",ok=False)
+            (d/"example.json").write_text('{"app":"AirDrop"}')
+            self.assertEqual(manifest(Path(cue("import","latest")))["target"]["app"],"AirDrop")
+
     def test_ingest(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))

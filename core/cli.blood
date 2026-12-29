@@ -27,6 +27,7 @@ priv fn usage() -> str {
   clean --days 0|7|30 [--dry-run]    Preview or apply retention
   send BUNDLE --clipboard | --session ID | --project DIR [--ssh HOST] [--retry] [--dry-run]
   route [--project DIR] | retry | dev --origin ORIGIN --session ID
+  usb --device UDID --app BUNDLE_ID [--watch]   Collect iOS outbox files
   link --scheme NAME --url URL [--qr FILE] | serve [--port PORT]
   skill | plan BUNDLE [--mark N] | rpc
 

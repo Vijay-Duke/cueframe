@@ -18,6 +18,21 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
         args.push("--session")
         args.push(target.text.clone())
     }
+    if op=="usb" {return pull_phone(args)}
+    if op=="import" && (args.len()==1 || args[1]=="latest") {
+        let folder=std.path.join(home(),"Downloads")
+        let list=std.sys.Fs.list(folder) ?? return bad("Downloads not accessible")
+        let time:i64=0
+        let movie=""
+        for item in list {
+            if item.kind!=.File || !item.name.ends_with(".mp4") {continue}
+            let path=std.path.join(folder,item.name)
+            let meta=std.sys.Fs.stat(path) ?? continue
+            if meta.modified.ns>time && file("${path[0..path.len()-4]}.json") {movie=path.clone();time=meta.modified.ns}
+        }
+        if movie.is_empty() {return bad("Expected a movie and timeline in Downloads")}
+        if args.len()==1 {args.push(movie)} else {args[1]=movie}
+    }
     if op == "serve" || op == "dev" { return listen(args) }
     if op == "link" { return pairing(args) }
     if op == "route" { return current_route() }

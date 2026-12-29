@@ -177,3 +177,40 @@ test "registration is restricted to exact developer origins" {
     assert !valid_origin("http://localhost:3000@elsewhere")
 }
 
+
+pub fn pull_phone(args:Vec<str>) -> ResultData needs {http.Client,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let app=flag(args,"--app") ?? ""
+    let device=flag(args,"--device") ?? ""
+    let local=flag(args,"--from-directory") ?? ""
+    if local.is_empty() && (app.is_empty() || device.is_empty() || !safe_host(app) || device.starts_with("-")) {
+        return bad("Provide --device UDID and --app bundle.identifier, or --from-directory DIR")
+    }
+    loop {
+        let dir=scratch()
+        if dir.is_empty() {return bad("Cannot stage outbox")}
+        defer discard(dir)
+        let folder=local.clone()
+        if local.is_empty() {
+            folder=std.path.join(dir,"Cueframe")
+            let cmd:Vec<str> = ["devicectl","device","copy","from","--device",device.clone(),"--domain-type","appDataContainer","--domain-identifier",app.clone(),"--source","Documents/Cueframe","--destination",folder.clone()]
+            if tool("/usr/bin/xcrun",cmd,"").is_none() {
+                if args.contains("--watch") {std.sys.Clock.sleep(std.time.millis(30000));continue}
+                return bad("Connect a paired development device and check Documents/Cueframe")
+            }
+        }
+        let files=std.sys.Fs.list(folder) ?? return bad("Cannot read device outbox")
+        let count:u64=0
+        for item in files {
+            if item.kind!=.File || !item.name.ends_with(".pending") {continue}
+            let path=std.path.join(folder,item.name)
+            let stat=std.sys.Fs.stat(path) ?? continue
+            if stat.len>262144000 {return bad("Upload exceeds the receiver limit")}
+            let payload=std.sys.Fs.read(path) ?? return bad("Cannot read outbox file")
+            if !receive_upload(payload,args.contains("--transcribe")) {return bad("Invalid phone recording")}
+            count+=1
+        }
+        if !args.contains("--watch") {return done("Verified $count queued recordings")}
+        std.sys.Stdio.eprintln("Verified $count queued recordings")
+        std.sys.Clock.sleep(std.time.millis(30000))
+    }
+}

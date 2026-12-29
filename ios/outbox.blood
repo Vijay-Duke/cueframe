@@ -108,3 +108,65 @@ pub fn uninstall(view:u64) {
         Apple.keep(view,key,0,769)
     }
 }
+
+// The host opts a single directory into delivery after reviewing the endpoint.
+// Retry data stays in memory. The .pending file survives process termination.
+priv fn flush(info:u64) needs {Apple,objc.BlockRuntime} {
+    let fs=msg(Apple.cls(c"NSFileManager"),c"defaultManager")
+    let dir=get(info,c"dir")
+    let files=Apple.pair(fs,sel(c"contentsOfDirectoryAtPath:error:"),dir,0)
+    let due=get(info,c"due")
+    let delay=get(info,c"delay")
+    for i in 0..msg(files,c"count") {
+        let file=arg(files,c"objectAtIndex:",i)
+        if arg(msg(file,c"pathExtension"),c"isEqualToString:",text(c"pending"))&1==0 {continue}
+        let when=Apple.seconds(arg(due,c"objectForKey:",file),sel(c"doubleValue"))
+        if now()<when {continue}
+        let path=arg(dir,c"stringByAppendingPathComponent:",file)
+        let base=msg(path,c"stringByDeletingPathExtension")
+        let n=Apple.seconds(arg(delay,c"objectForKey:",file),sel(c"doubleValue"))
+        let wait=std.num.clamp(n*2.0,15.0,1800.0)
+        if send(base,get(info,c"url"),get(info,c"token")) {
+            let _=Apple.pair(delay,sel(c"setObject:forKey:"),number(wait),file)
+            let _=Apple.pair(due,sel(c"setObject:forKey:"),number(now()+wait),file)
+        }
+        break
+    }
+}
+@export("cue_delivery_off")
+pub fn disable() {
+    provide {Apple} {
+        let owner=Apple.cls(c"NSProcessInfo")
+        let key=sel(c"cueframeDelivery")
+        let _=msg(Apple.get(owner,key),c"invalidate")
+        Apple.keep(owner,key,0,769)
+    }
+}
+@export("cue_delivery")
+pub fn delivery(directory:std.ffi.CStr,endpoint:std.ffi.CStr,token:std.ffi.CStr) -> bool {
+    provide {Apple,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        let url=arg(Apple.cls(c"NSURL"),c"URLWithString:",text(endpoint))
+        if msg(text(token),c"length")<32 || msg(text(token),c"length")>256 ||
+            arg(msg(url,c"scheme"),c"isEqualToString:",text(c"https"))&1==0 || msg(url,c"host")==0 ||
+            msg(url,c"user")!=0 || msg(url,c"password")!=0 {return false}
+        let owner=Apple.cls(c"NSProcessInfo")
+        let key=sel(c"cueframeDelivery")
+        if Apple.get(owner,key)!=0 {return false}
+        let info=dictionary()
+        put(info,c"dir",text(directory))
+        put(info,c"url",text(endpoint))
+        put(info,c"token",text(token))
+        put(info,c"due",dictionary())
+        put(info,c"delay",dictionary())
+        let cb=Apple.tick { timer =>
+            flush(Apple.get(timer,sel(c"cueframeDestination")))
+        }
+        defer objc.block_release(move cb)
+        let timer=Apple.timer(Apple.cls(c"NSTimer"),sel(c"scheduledTimerWithTimeInterval:repeats:block:"),15.0,true,cb)
+        if timer==0 {return false}
+        Apple.keep(timer,sel(c"cueframeDestination"),info,769)
+        Apple.keep(owner,key,timer,769)
+        flush(info)
+        true
+    }}
+}
