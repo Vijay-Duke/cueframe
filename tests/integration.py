@@ -122,6 +122,7 @@ class Integration(unittest.TestCase):
                 receipt = next(queue.glob("*.json"))
                 self.assertEqual(json.loads(receipt.read_text())["attempts"],1)
                 self.assertIn("Sent",cue(*cmd))
+                self.assertFalse(receipt.exists())
                 self.assertIn("reroute",cue("send",dest,"--session","ses_wrong",ok=False))
                 self.assertEqual(len(records),2)
                 self.assertEqual(records[1][0],"/api/session/ses_mock/prompt")
@@ -136,6 +137,23 @@ class Integration(unittest.TestCase):
         self.assertIn("Invalid frame selection",run(tool,"inspect",self.root,"--select","0",ok=False))
         self.assertNotIn("twice",run(tool,"inspect",self.root,"--no-narration"))
         self.assertEqual(len(json.loads(run(tool,"plan",self.root,"--mark",2))["times"]),9)
+
+    def test_autocrop(self):
+        original = self.d/"display.scrawl"
+        shutil.copytree(self.root,original)
+        doc = manifest(original)
+        doc["target"]["mode"] = "display"
+        doc["events"],doc["strokes"] = [],[]
+        doc["windows"] = [{"t":0,"windows":[{"bounds":[100,40,640,400],"app":"Test","layer":0,"frontmost":True,"id":99}]}]
+        (original/"scrawl.json").write_text(json.dumps(doc))
+        dest = self.d/"cropped.scrawl"
+        cue("autocrop",original,"--out",dest)
+        self.assertEqual(png(dest/"frames-full/frame-01.png"),(1280,800))
+        self.assertEqual(png(dest/"frames/frame-01.png"),(640,400))
+        if SC.exists(): run(SC,"inspect",dest,"--marks")
+        full = self.d/"full.scrawl"
+        cue("autocrop",original,"--full","--out",full)
+        self.assertEqual(png(full/"frames/frame-01.png"),(1280,800))
 
     def test_demo(self):
         self.assertEqual(self.doc["durationMs"],9000)

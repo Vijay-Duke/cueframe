@@ -36,7 +36,8 @@ pub fn focus(r: Request, frames: Vec<Frame>, marks: Vec<Mark>, i: u64) -> Vec<f6
     for e in r.capture.events {
         if nearest(frames,e.t) == i { activity(mut b,e) }
     }
-    padded(b,r.margin)
+    if b[0] > b[2] { b = cursor_focus(r.capture,frames,i) }
+    contextual(r.capture,frames[i].t,b,padded(b,r.margin))
 }
 
 @derive(Copy)

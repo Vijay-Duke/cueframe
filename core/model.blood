@@ -67,12 +67,15 @@ pub struct Frame {
 
 @derive(std.Json)
 pub struct Target {
+    frame: Dimensions = Dimensions {}
     mode: str = "window"
     app: str = ""
 }
 
 @derive(std.Json)
 pub struct Capture {
+    windows: Vec<Snapshot> = []
+    cursor: Vec<Vec<f64>> = []
     durationMs: u64
     transcript: Transcript = Transcript {}
     target: Target = Target {}

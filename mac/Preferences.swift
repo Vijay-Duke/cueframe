@@ -1,9 +1,9 @@
-import SwiftUI
-import ServiceManagement
 import AVFoundation
+import ServiceManagement
+import SwiftUI
 
-struct Preferences:View {
-    @ObservedObject var s:Studio
+struct Preferences: View {
+    @ObservedObject var s: Studio
     @AppStorage("voice") var voice = false
     @AppStorage("extraModifier") var extra = false
     @AppStorage("autoCopy") var autoCopy = false
@@ -18,40 +18,61 @@ struct Preferences:View {
     @State var login = SMAppService.mainApp.status == .enabled
     @State var inputs = microphones()
     @State var access = [Bool]()
-    var body:some View {
-        VStack(spacing:14) {
-            HStack { Logo(); Text("Cueframe settings").font(.title2.bold()); Spacer(); Button("Done") { s.settings = false }.keyboardShortcut(.cancelAction) }.padding(.horizontal,20).padding(.top,18)
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Logo()
+                Text("Cueframe settings").font(.title2.bold())
+                Spacer()
+                Button("Done") { s.settings = false }.keyboardShortcut(.cancelAction)
+            }.padding(.horizontal, 20).padding(.top, 18)
             Form {
                 Section("Capture") {
-                    Toggle("Launch at login",isOn:$login).onChange(of:login) { _,enabled in
-                        do { if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-                        catch { note = error.localizedDescription }
+                    Toggle("Launch at login", isOn: $login).onChange(of: login) { _, enabled in
+                        do {
+                            if enabled {
+                                try SMAppService.mainApp.register()
+                            } else {
+                                try SMAppService.mainApp.unregister()
+                            }
+                        } catch { note = error.localizedDescription }
                     }
-                    Toggle("Add Control to ⌥⇧S and ⌥⇧V",isOn:$extra).onChange(of:extra) { s.bind() }
-                    Toggle("Copy brief after recording",isOn:$autoCopy)
-                    Toggle("Lower playback volume during recording",isOn:$duck)
-                    Toggle("Record microphone and transcribe",isOn:$voice)
+                    Toggle("Add Control to ⌥⇧S and ⌥⇧V", isOn: $extra).onChange(of: extra) { s.bind() }
+                    Toggle("Copy brief after recording", isOn: $autoCopy)
+                    Toggle("Lower playback volume during recording", isOn: $duck)
+                    Toggle("Record microphone and transcribe", isOn: $voice)
                     if voice {
-                        Picker("Microphone",selection:$mic) {
+                        Picker("Microphone", selection: $mic) {
                             Text("System default").tag("")
-                            ForEach(inputs,id:\.uniqueID) { d in Text(d.localizedName).tag(d.uniqueID) }
+                            ForEach(inputs, id: \.uniqueID) { d in Text(d.localizedName).tag(d.uniqueID) }
                         }
-                        if !mic.isEmpty && !inputs.contains(where:{$0.uniqueID == mic}) { Text("Input disconnected. Using system default.").foregroundStyle(.orange) }
-                        TextField("Speech locale",text:$locale,prompt:Text("System language"))
-                        TextField("Custom transcriber",text:$command,prompt:Text("Optional absolute executable path"))
-                        Text("A custom program receives your audio file path. Only use an executable you trust.").font(.caption)
+                        if !mic.isEmpty && !inputs.contains(where: { $0.uniqueID == mic }) {
+                            Text("Input disconnected. Using system default.").foregroundStyle(.orange)
+                        }
+                        TextField("Speech locale", text: $locale, prompt: Text("System language"))
+                        TextField(
+                            "Custom transcriber", text: $command,
+                            prompt: Text("Optional absolute executable path"))
+                        Text(
+                            "A custom program receives your audio file path. Only use an executable you trust."
+                        ).font(.caption)
                         Button("Prepare Apple speech model") {
                             Task {
                                 note = "Checking language support…"
-                                guard let choice = await SpeechModel.choose(preferred:locale) else { note = "Unsupported language."; return }
-                                do { try await SpeechModel.install(choice) { _ in }; note = "Speech model ready." }
-                                catch { note = error.localizedDescription }
+                                guard let choice = await SpeechModel.choose(preferred: locale) else {
+                                    note = "Unsupported language."
+                                    return
+                                }
+                                do {
+                                    try await SpeechModel.install(choice) { _ in }
+                                    note = "Speech model ready."
+                                } catch { note = error.localizedDescription }
                             }
                         }
                     }
                 }
                 Section("Storage") {
-                    Picker("Keep recordings",selection:$days) {
+                    Picker("Keep recordings", selection: $days) {
                         Text("Forever").tag(0)
                         Text("7 days, briefs for 30 days").tag(7)
                         Text("30 days, briefs for 90 days").tag(30)
@@ -63,25 +84,43 @@ struct Preferences:View {
                             p.canChooseDirectories = true
                             p.canChooseFiles = false
                             p.canCreateDirectories = true
-                            if p.runModal() == .OK,let path = p.url { prefs.set(path,forKey:"folder");folder = library;s.refresh() }
+                            if p.runModal() == .OK, let path = p.url {
+                                prefs.set(path, forKey: "folder")
+                                folder = library
+                                s.refresh()
+                            }
                         }
-                        Button("Reset") { prefs.removeObject(forKey:"folder");folder = library;s.refresh() }
+                        Button("Reset") {
+                            prefs.removeObject(forKey: "folder")
+                            folder = library
+                            s.refresh()
+                        }
                         Button("Show in Finder") { NSWorkspace.shared.open(library) }
                     }
                 }
                 Section("Privacy & Security") {
-                    ForEach(0..<4,id:\.self) { i in
+                    ForEach(0..<4, id: \.self) { i in
                         HStack {
-                            Text(["Screen recording","Microphone","Accessibility for paste","Camera for iPhone"][i])
+                            Text(
+                                [
+                                    "Screen recording", "Microphone", "Accessibility for paste",
+                                    "Camera for iPhone",
+                                ][i])
                             Spacer()
-                            if access.count == 4 && access[i] { Image(systemName:"checkmark.circle.fill").foregroundStyle(accent) }
+                            if access.count == 4 && access[i] {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                            }
                             Button("Settings…") {
-                                let name = ["ScreenCapture","Microphone","Accessibility","Camera"][i]
-                                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_"+name)!)
+                                let name = ["ScreenCapture", "Microphone", "Accessibility", "Camera"][i]
+                                NSWorkspace.shared.open(
+                                    URL(
+                                        string:
+                                            "x-apple.systempreferences:com.apple.preference.security?Privacy_"
+                                            + name)!)
                             }
                         }
                     }
-                    Toggle("Allow cueframe:// capture links",isOn:$links)
+                    Toggle("Allow cueframe:// capture links", isOn: $links)
                     Text("When enabled, other apps and websites can request a recording.").font(.caption)
                 }
                 Section("Agents and updates") {
@@ -89,23 +128,36 @@ struct Preferences:View {
                         Button("Install CLI") {
                             do {
                                 let bin = fm.homeDirectoryForCurrentUser.file(".local/bin")
-                                try fm.createDirectory(at:bin,withIntermediateDirectories:true)
-                                try fm.createSymbolicLink(at:bin.file("cueframe"),withDestinationURL:Bundle.main.executableURL!)
+                                try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+                                try fm.createSymbolicLink(
+                                    at: bin.file("cueframe"), withDestinationURL: Bundle.main.executableURL!)
                                 note = "Installed in ~/.local/bin."
                             } catch { note = error.localizedDescription }
                         }
-                        Button("Copy skill command") { copyBrief("npx skills add Vijay-Duke/cueframe"); note = "Command copied." }
-                        Link("Releases ↗",destination:URL(string:"https://github.com/Vijay-Duke/cueframe/releases")!)
+                        Button("Copy skill command") {
+                            copyBrief("npx skills add Vijay-Duke/cueframe")
+                            note = "Command copied."
+                        }
+                        Link(
+                            "Releases ↗",
+                            destination: URL(string: "https://github.com/Vijay-Duke/cueframe/releases")!)
                     }
-                    Button("Create a sample") { s.settings = false; s.sample() }
+                    Button("Create a sample") {
+                        s.settings = false
+                        s.sample()
+                    }
                 }
             }.formStyle(.grouped)
-            if !note.isEmpty { Text(note).padding(.bottom,12) }
-        }.frame(width:540,height:635).preferredColorScheme(.dark).task {
+            if !note.isEmpty { Text(note).padding(.bottom, 12) }
+        }.frame(width: 540, height: 635).preferredColorScheme(.dark).task {
             while !Task.isCancelled {
                 inputs = microphones()
-                access = [CGPreflightScreenCaptureAccess(),AVCaptureDevice.authorizationStatus(for:.audio) == .authorized,AXIsProcessTrusted(),AVCaptureDevice.authorizationStatus(for:.video) == .authorized]
-                try? await Task.sleep(for:.seconds(1))
+                access = [
+                    CGPreflightScreenCaptureAccess(),
+                    AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, AXIsProcessTrusted(),
+                    AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
+                ]
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }
