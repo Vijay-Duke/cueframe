@@ -74,9 +74,10 @@ pub fn extract(root:str,c:Capture,args:Vec<str>) -> ResultData needs {std.sys.Pr
     defer discard(temp)
     let count = plan.times.len()
     let page = if zoom { canvas(count) } else { blank(1,1) }
+    let output_folder=if zoom {temp.clone()} else {dst.clone()}
     for i in 0..count {
         let t = plan.times[i]
-        let path = std.path.join(if zoom { temp.clone() } else { dst.clone() },"frame-${two(i+1)}-${t}ms.png")
+        let path = std.path.join(output_folder,"frame-${two(i+1)}-${t}ms.png")
         let img = frame_at(src,c,t,path) ?? return bad("Cannot decode frame")
         if zoom {
             for s in c.strokes { if t >= s.t0 && t-std.num.min(t,s.t1) < 1300 { ink(mut img,s) } }

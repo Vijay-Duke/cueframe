@@ -1,6 +1,6 @@
 namespace cueframe
 
-pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Stdio,std.sys.Net,std.sys.Poll,http.Client} {
+pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Stdio,std.sys.Net,http.Client} {
     let args = a.clone()
     let op = args.get_cloned(0) ?? "app"
     if op == "--version" { return done("Cueframe 0.2.0 · Blood") }
@@ -21,7 +21,7 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
         return create_bundle(root,args)
     }
     if op == "hex" { return hex_session("",args) }
-    if op == "send" && args.contains("--clipboard") { return clipboard(root) }
+    if op == "send" && args.contains("--clipboard") { return clipboard(root,args.contains("--paste")) }
     if op == "send" { return send_session(root,args,false) }
     if op == "retry" { return retry_jobs() }
     if op == "retranscribe" {

@@ -39,6 +39,7 @@ priv struct StreamInfo {
 priv struct Probe {
     streams:Vec<StreamInfo>
 }
+@derive(Copy)
 pub struct Video {
     w:u64 = 0
     h:u64 = 0
