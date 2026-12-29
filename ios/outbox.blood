@@ -34,6 +34,7 @@ priv fn send(base:u64,endpoint:u64,token:u64) -> bool needs {Apple,objc.BlockRun
     let bearer=arg(text(c"Bearer "),c"stringByAppendingString:",token)
     let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),bearer,text(c"Authorization"))
     let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),text(c"application/octet-stream"),text(c"Content-Type"))
+    if background()!=0 {return schedule_file(background(),req,file)}
     let cb=Apple.finished { _blob,response,error =>
         let code=msg(response,c"statusCode")
         if error==0 && code>=200 && code<300 && arg(msg(response,c"URL"),c"isEqual:",dest)&1==1 {

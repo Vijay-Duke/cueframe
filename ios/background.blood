@@ -1,0 +1,69 @@
+namespace kit
+
+extern service Delivery {
+    fn subclass(base:u64,name:std.ffi.CStr,size:u64) -> u64 = "objc_allocateClassPair"
+    fn register(id:u64) = "objc_registerClassPair"
+    fn method(id:u64,sel:u64,impl:u64,encoding:std.ffi.CStr) -> bool = "class_addMethod"
+    @objc_block("repeatable") fn result(f:(u64,u64,u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64,u64,u64) -> ()>
+    fn handler(block:objc.ObjcBlock<fn(u64,u64,u64,u64) -> ()>) -> u64 = "imp_implementationWithBlock"
+}
+
+priv fn background() -> u64 needs {Apple} {
+    Apple.get(Apple.cls(c"NSProcessInfo"),sel(c"cueBackgroundSession"))
+}
+
+// A background URL session continues transferring an already scheduled file
+// during suspension. Use the same identifier to reattach after launch.
+// The delegate and delivery timer share the main queue.
+@export("cue_background")
+pub fn attach(identifier:std.ffi.CStr) -> bool {
+    provide {Apple,Delivery,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        let name=text(identifier)
+        if msg(name,c"length")<3 || msg(name,c"length")>200 {return false}
+        if background()!=0 {
+            return arg(msg(msg(background(),c"configuration"),c"identifier"),c"isEqualToString:",name)&1==1
+        }
+        if msg(msg(Apple.cls(c"NSBundle"),c"mainBundle"),c"bundleIdentifier")==0 {return false}
+        let owner=Delivery.subclass(Apple.cls(c"NSObject"),c"CueframeUploadDelegate",0)
+        if owner==0 {return false}
+        let cb=Delivery.result { _self,session,task,error =>
+            let file=msg(task,c"taskDescription")
+            if file==0 || arg(msg(file,c"pathExtension"),c"isEqualToString:",text(c"pending"))&1==0 {return}
+            let _=arg(Apple.get(session,sel(c"cueInFlight")),c"removeObject:",file)
+            let response=msg(task,c"response")
+            let target=msg(msg(task,c"originalRequest"),c"URL")
+            if error!=0 || response==0 || arg(msg(response,c"URL"),c"isEqual:",target)&1==0 {return}
+            let code=msg(response,c"statusCode")
+            if code>=200 && code<300 {
+                let fs=msg(Apple.cls(c"NSFileManager"),c"defaultManager")
+                let _=Apple.pair(fs,sel(c"removeItemAtPath:error:"),file,0)
+            }
+        }
+        defer objc.block_release(move cb)
+        if !Delivery.method(owner,sel(c"URLSession:task:didCompleteWithError:"),Delivery.handler(cb),c"v@:@@@") {return false}
+        Delivery.register(owner)
+        let cfg=arg(Apple.cls(c"NSURLSessionConfiguration"),c"backgroundSessionConfigurationWithIdentifier:",name)
+        let _=arg(cfg,c"setSessionSendsLaunchEvents:",0)
+        let _=arg(cfg,c"setHTTPShouldSetCookies:",0)
+        let _=arg(cfg,c"setDiscretionary:",0)
+        let queue=msg(Apple.cls(c"NSOperationQueue"),c"mainQueue")
+        let delegate=msg(owner,c"new")
+        let session=Apple.three(Apple.cls(c"NSURLSession"),sel(c"sessionWithConfiguration:delegate:delegateQueue:"),cfg,delegate,queue)
+        let _=msg(delegate,c"release")
+        if session==0 {return false}
+        Apple.keep(session,sel(c"cueInFlight"),msg(Apple.cls(c"NSMutableSet"),c"set"),769)
+        Apple.keep(Apple.cls(c"NSProcessInfo"),sel(c"cueBackgroundSession"),session,769)
+        true
+    }}
+}
+
+priv fn schedule_file(session:u64,request:u64,file:u64) -> bool needs {Apple} {
+    let active=Apple.get(session,sel(c"cueInFlight"))
+    if arg(active,c"containsObject:",file)&1==1 {return false}
+    let task=Apple.pair(session,sel(c"uploadTaskWithRequest:fromFile:"),request,url(file))
+    if task==0 {return false}
+    let _=arg(task,c"setTaskDescription:",file)
+    let _=arg(active,c"addObject:",file)
+    let _=msg(task,c"resume")
+    true
+}

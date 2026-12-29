@@ -1,7 +1,7 @@
 Package {
     name: "kit"
     ffi: Ffi {
-        symbols: ["cue_*","objc_*","sel_*","_Block_*"]
+        symbols: ["cue_*","class_addMethod","imp_implementationWithBlock","objc_*","sel_*","_Block_*"]
         macos: Link { frameworks:["Foundation","ReplayKit"], libs:["objc"] }
     }
     deps: [Dep {name:"objc",source:.Blood,allow_ffi:true}]

@@ -78,3 +78,36 @@ pub fn measure() -> u8 needs {Meter,Cocoa,Bridge,Permissions,objc.BlockRuntime,s
     std.sys.Stdio.write_out("Peak level  ·  ${peak.to_i64()} dBFS") ?? return 4
     0
 }
+
+pub fn access_card(op:str,check:bool) -> u8 needs {Cocoa,Services,std.sys.Stdio} {
+    let recording=op=="permission"
+    let url=if recording {"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"} else {"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"}
+    let location=msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundleURL")
+    let alert=msg(cls(c"NSAlert"),c"new")
+    let panel=msg(alert,c"window")
+    let app=string(msg(location,c"path")).ends_with(".app")
+    if app {
+        let path=Cocoa.bounds(msg(cls(c"NSPathControl"),c"alloc"),sel(c"initWithFrame:"),objc.CgRect.new(0.0,0.0,375.0,38.0))
+        set(path,c"setURL:",location)
+        set(path,c"setEditable:",0)
+        set(path,c"setSelectable:",1)
+        let _=Cocoa.pair(path,sel(c"setDraggingSourceOperationMask:forLocal:"),1,0)
+        set(alert,c"setAccessoryView:",path)
+        set(panel,c"setRepresentedURL:",location)
+        set(panel,c"setTitle:",ns("Cueframe"))
+    }
+    set(alert,c"setMessageText:",ns(if recording {"Allow screen recording"} else {"Allow paste into another app"}))
+    let message=if recording {"Enable Cueframe in Screen & System Audio Recording."} else {"Enable Cueframe in Accessibility only if you want to paste into another app or identify controls."}
+    if app {message.push(" If missing, drag Cueframe.app from the path below into the list, or use the + button.")}
+    set(alert,c"setInformativeText:",ns(message))
+    set(alert,c"addButtonWithTitle:",ns("Check access"))
+    set(alert,c"addButtonWithTitle:",ns("Later"))
+    if check {return if app && msg(alert,c"accessoryView")==0 {1} else {0}}
+    let workspace=msg(cls(c"NSWorkspace"),c"sharedWorkspace")
+    set(workspace,c"openURL:",arg(cls(c"NSURL"),c"URLWithString:",ns(url)))
+    set(panel,c"setLevel:",3)
+    if msg(alert,c"runModal")!=1000 {return 0}
+    let allowed=if recording {Cocoa.allowed()} else {Services.trusted()}
+    std.sys.Stdio.write_out(if allowed {"Access enabled. Ready to go."} else {"Each capture checks again. Reopen Cueframe if macOS asks."}) ?? return 1
+    0
+}

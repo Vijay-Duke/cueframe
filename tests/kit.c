@@ -6,6 +6,7 @@ int main(int argc, char **argv) {
   assert(argc==2);
   const char *base=argv[1];
   assert(cue_status()==0);
+  assert(!cue_background(""));
   assert(!cue_install(0,base,"Test",300,600,false));
   assert(cue_timeline(base,"Mobile checkout",300,600));
   assert(cue_status()==2);

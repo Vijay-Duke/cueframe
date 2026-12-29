@@ -129,6 +129,19 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
             v.button_styled("import","Import",low,.Job("import"))
             v.button_styled("settings",if s.mode==2 { "Done" } else { "Settings" },low,.Field("settings"))
         }
+        if s.prefs.tour<4 && s.mode==0 {
+            let tips=["Select a moment on the right. Press B to compare it with the previous one.",
+                "Drag over the image to hide a detail. Covers apply to shared images and reports.",
+                if s.mac {"Choose a target, then Record. Allow Screen Recording when asked."} else if s.win {"Pick Screen, Area or Window. Press F8 to finish a recording."} else {"On X11, Record captures 15 seconds. Import opens a video from the search field."},
+                if s.mac || s.win {"Hold Shift to draw. Shift-click to pin. Press Esc to cancel."} else {"Export an offline report with just the moments you selected."}]
+            v.row("guide",ui.Box {style:tile,pad:ui.Insets.all(8.0),gap:14.0,align:.Center}) {mut v =>
+                v.label_styled("${s.prefs.tour+1} / 4",green)
+                v.col("hint",ui.Box {w:.Fill}) {mut v => v.label_styled(tips[s.prefs.tour],normal)}
+                if s.mac && s.prefs.tour==2 {v.button_styled("guide-permission","Permissions",low,.Job("permission"))}
+                if s.prefs.tour<3 {v.button_styled("skip","Skip",low,.Field("skip"))}
+                v.button_styled("advance",if s.prefs.tour==3 {"Got it"} else {"Next"},mint,.Field("advance"))
+            }
+        }
         v.row("body",ui.Box { h: .Fill,gap: 20.0 }) { mut v =>
             v.col("content",ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
                 v.col("stage",ui.Box { h: .Fill, style: stage,align: .Center,justify: .Center }) { mut v =>
@@ -164,7 +177,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.image("current",ui.Size {w:pic.w*b,h:pic.h*b},pic.texture)
                         }
                     } else {
-                        let k = std.num.min(802.0 / pic.w,428.0 / pic.h)
+                        let k = std.num.min(802.0 / pic.w,(if s.prefs.tour<4 && s.mode==0 {350.0} else {428.0}) / pic.h)
                         v.image("frame",ui.Size { w: pic.w*k,h: pic.h*k },pic.texture)
                         let idx=s.active
                         v.on_drag { e =>
@@ -202,6 +215,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                 }
                 if s.mode==2 {
                     v.scroll("options",ui.Box {h:.Fill,gap:10.0}) {mut v =>
+                        v.button_styled("guide","Restart quick tour",low,.Field("guide"))
                         v.label_styled("Recording",green)
                         if s.mac {
                             v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
@@ -229,7 +243,8 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
                         }
                         if s.mac {
-                            v.button_styled("permission","Recording permissions",low,.Job("permission"))
+                            v.button_styled("permission","Screen recording access",low,.Job("permission"))
+                            v.button_styled("accessibility","Accessibility for paste",low,.Job("accessibility"))
                         }
                         v.label_styled("Export and storage",green)
                         v.row("margin",ui.Box {gap:12.0,align:.Center}) {mut v =>
@@ -384,4 +399,16 @@ test "review navigation stops at ends and excludes hidden frames" {
     assert !s.voice
     ui.App.on(mut s,.Copy,mut cmds)
     assert s.copy_requested
+}
+
+test "tour resumes, skips and restarts" {
+    let s=Review {title:"Test",root:".",doc:cueframe.Capture {durationMs:1},photos:[],include:[]}
+    change(mut s,"advance")
+    assert s.prefs.tour==1
+    let saved=std.json.decode<Prefs>(std.json.encode(s.prefs)) ?? Prefs {}
+    assert saved.tour==1
+    change(mut s,"skip")
+    assert s.prefs.tour==4
+    change(mut s,"guide")
+    assert s.prefs.tour==0 && s.mode==0
 }

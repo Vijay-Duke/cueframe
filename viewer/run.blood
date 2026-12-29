@@ -21,6 +21,9 @@ priv fn change(mut s:Review,name:str) {
         "undo" => { let m=s.masks.pop() ?? return;s.active=m.index;s.pending="repaint"},
         _ => {
             match name {
+                "guide" => {s.mode=0;s.prefs.tour=0},
+                "advance" => s.prefs.tour=std.num.min(4,s.prefs.tour+1),
+                "skip" => s.prefs.tour=4,
                 "reset" => {s.prefs.record_key="s";s.prefs.paste_key="v";s.prefs.alt=false;s.prefs.paste=true},
                 "target" => s.prefs.target=(s.prefs.target+1)%(if s.win {3} else {5}),
                 "template" => s.prefs.mode=(s.prefs.mode+1)%4,
@@ -129,6 +132,7 @@ pub fn main() -> u8 {
         let retry=next
         let shrink=next+60000000000
         let attempted:Set<str> = Set.new()
+        if snapshot && !args.contains("--guide") {s.prefs.tour=4}
         if snapshot && args.contains("--settings") {s.mode=2}
         if snapshot && args.contains("--edit") {s.edit=true}
         if snapshot && args.contains("--exercise") {

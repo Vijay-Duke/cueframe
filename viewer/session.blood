@@ -18,6 +18,7 @@ pub struct Prefs {
     duck:bool = false
     compress:bool = false
     margin:u64 = 16
+    tour:u64 = 0
 }
 pub struct Mask {
     index:u64
@@ -192,7 +193,10 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         s.prefs.device=next
         s.pending="prefs"
     }
-    if job=="permission" { let _ = request("/usr/bin/open",["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]) }
+    if job=="permission" || job=="accessibility" {
+        let reply=pick([job.clone()])
+        s.notice=if reply.is_empty() {"Open Privacy & Security in System Settings"} else {reply}
+    }
     if job=="releases" { let _ = request("/usr/bin/open",["https://github.com/Vijay-Duke/cueframe/releases"]) }
     if job=="play" || job=="reveal" {
         let file = if job=="play" { s.doc.video.clone() } else { "summary.md" }

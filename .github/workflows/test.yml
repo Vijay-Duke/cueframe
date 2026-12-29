@@ -42,6 +42,13 @@ jobs:
           scripts/build.sh
           (cd native && ../scripts/blood test)
           python3 tests/integration.py
+          build/Cueframe.app/Contents/MacOS/cueframe-apple tray-check
+          build/Cueframe.app/Contents/MacOS/cueframe-apple card-check
+          if build/cueframe-apple locked && [[ "$(build/cueframe-apple doctor)" == true ]]; then
+            tests/live.sh
+          else
+            echo "Live window test requires recording permission and an unlocked runner."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: cueframe-core-${{ runner.os }}
