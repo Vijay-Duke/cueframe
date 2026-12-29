@@ -1,0 +1,26 @@
+name: Build Blood viewer
+on:
+  push:
+    paths: ['viewer/**', 'core/**', 'scripts/viewer.py', '.github/workflows/viewer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Blood
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP/blood.zip"
+          Invoke-WebRequest https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') { throw "Compiler checksum mismatch" }
+          Expand-Archive $archive -DestinationPath "$env:RUNNER_TEMP/blood"
+          (Get-ChildItem "$env:RUNNER_TEMP/blood" -Recurse -Filter blood.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+      - run: python scripts/viewer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cueframe-viewer-Windows
+          path: build/cueframe-viewer.exe

@@ -1,0 +1,235 @@
+namespace viewer
+
+@derive(Copy, Eq)
+pub enum Action {
+    Jump { index: u64 }
+    Next
+    Back
+    Marks
+    Include
+    Voice
+    Copy
+    Quit
+}
+
+@derive(Copy)
+pub struct Photo {
+    texture: ui.ImageId
+    w: f32
+    h: f32
+}
+
+pub struct Review {
+    doc: cueframe.Capture
+    title: str
+    root: str
+    photos: Vec<Photo>
+    active: u64 = 0
+    include: Vec<bool>
+    marks: bool = false
+    voice: bool = true
+    copy_requested: bool = false
+    notice: str = ""
+}
+
+priv fn color(value: u32) -> ui.Color {
+    ui.Color.from_rgb(value,1.0)
+}
+
+priv fn font(size: f32, face: u8, value: u32) -> ui.Style {
+    ui.Style { font: ui.Font { face: face, size_pt: size }, color: .Some(color(value)) }
+}
+
+priv fn panel(value: u32, radius: f32) -> ui.Style {
+    ui.Style { bg: .Some(color(value)), radius: radius }
+}
+
+priv fn button(active: bool) -> ui.Style {
+    let bg = if active { 0x83efd3 } else { 0x2b2d35 }
+    let fg = if active { 0x15161a } else { 0xf0f1ff }
+    ui.Style { bg: .Some(color(bg)), hover_bg: .Some(color(if active { 0xabffed } else { 0x414452 })),
+        pad: ui.Insets.xy(14.0,10.0), radius: 8.0, ..font(13.0,ui.FACE_SEMIBOLD,fg) }
+}
+
+priv fn clip(s: str,n: u64) -> str {
+    if s.len() <= n { return s.clone() }
+    let end = s.floor_char_boundary(n)
+    "${s[0..end]}…"
+}
+
+priv fn chosen(s: Review) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..s.include.len() {
+        if s.include[i] { ids.push(s.doc.keyframes[i].index) }
+    }
+    ids
+}
+
+priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
+    let f = s.doc.keyframes[s.active]
+    let pic = s.photos[s.active]
+    let heading = v.style(font(22.0,ui.FACE_BOLD,0xf5f5fa))
+    let green = v.style(font(14.0,ui.FACE_SEMIBOLD,0x83efd3))
+    let sub = v.style(font(13.0,ui.FACE_REGULAR,0xb8bbcb))
+    let normal = v.style(font(15.0,ui.FACE_MEDIUM,0xf5f5fa))
+    let mint = v.style(button(true))
+    let low = v.style(button(false))
+    let bg = v.style(panel(0x15161b,0.0))
+    let side = v.style(panel(0x1f2027,14.0))
+    let stage = v.style(panel(0x5a5688,14.0))
+    let tile = v.style(panel(0x293e3d,9.0))
+    let ids = chosen(s)
+    v.key(.Left,ui.Mods {},.Back)
+    v.key(.Right,ui.Mods {},.Next)
+    v.key(.Space,ui.Mods {},.Include)
+    v.key(.Escape,ui.Mods {},.Quit)
+    v.col("main",ui.Box { h: .Fill,style: bg,pad: ui.Insets.all(24.0),gap: 18.0 }) { mut v =>
+        v.row("header",ui.Box { gap: 20.0, align: .Center }) { mut v =>
+            v.label_styled("CUEFRAME",green)
+            v.label_styled(clip(s.title,53),heading)
+        }
+        v.row("body",ui.Box { h: .Fill,gap: 20.0 }) { mut v =>
+            v.col("content",ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+                v.col("stage",ui.Box { h: .Fill, style: stage,align: .Center,justify: .Center }) { mut v =>
+                    let k = std.num.min(710.0 / pic.w,445.0 / pic.h)
+                    v.image("frame",ui.Size { w: pic.w*k,h: pic.h*k },pic.texture)
+                }
+                v.row("controls",ui.Box { gap: 10.0,align: .Center }) { mut v =>
+                    v.button_styled("back","Previous",low,.Back)
+                    v.button_styled("next","Next",low,.Next)
+                    v.label_styled("${cueframe.clock(f.t)}   /   ${cueframe.clock(s.doc.durationMs)}",sub)
+                    v.label_styled("Frame ${f.index} of ${s.photos.len()}",normal)
+                    v.button_styled("include",if s.include[s.active] { "Exclude frame" } else { "Include frame" },low,.Include)
+                }
+                v.label_styled(clip(f.event,78),green)
+                v.label_styled(clip(f.said,85),normal)
+                v.label_styled(if s.notice.is_empty() { "Left / right   Navigate        Space   Include or exclude        Esc   Close" } else { s.notice.clone() },sub)
+            }
+            v.col("timeline",ui.Box { w: .Fixed(298.0),h: .Fill,pad: ui.Insets.all(16.0),gap: 13.0,style: side }) { mut v =>
+                v.row("tools",ui.Box { gap: 16.0,align: .Center }) { mut v =>
+                    v.label_styled("Moments",heading)
+                    v.button_styled("marks",if s.marks { "Show all" } else { "Marks only" },low,.Marks)
+                }
+                v.scroll("frames",ui.Box { h: .Fill,gap: 6.0 }) { mut v =>
+                    for i in 0..s.photos.len() {
+                        let item = s.doc.keyframes[i]
+                        if s.marks && item.reason != "mark" { continue }
+                        let active = s.active == i
+                        let check = if s.include[i] { "✓" } else { "–" }
+                        v.col("row-$i",ui.Box { gap: 6.0,pad: ui.Insets.all(10.0),style: if active { tile } else { side } }) { mut v =>
+                            v.label_styled("$check   ${cueframe.clock(item.t)}     ${item.reason}     #${item.index}",if active { green } else { sub })
+                            v.label_styled(clip(if item.said.is_empty() { item.event.clone() } else { item.said.clone() },28),normal)
+                        }
+                        v.on_click(.Jump { index: i })
+                    }
+                }
+                v.button_styled("audio",if s.voice { "Narration included" } else { "Narration hidden" },low,.Voice)
+                v.button_box("copy","Copy brief  ·  ${ids.len()} frames",.Fill,.Fixed(44.0),mint,.Copy)
+            }
+        }
+    }
+}
+
+impl ui.App<Action> for Review {
+    fn draw(s: Review,mut v: ui.View<Action>) { draw_studio(s,mut v) }
+    fn on(mut s: Review,msg: Action,mut cmds: ui.Cmds<Action>) {
+        s.notice = ""
+        match msg {
+            .Jump { index } => s.active = index,
+            .Next => s.active = std.num.min(s.photos.len()-1,s.active+1),
+            .Back => if s.active > 0 { s.active -= 1 },
+            .Include => s.include[s.active] = !s.include[s.active],
+            .Voice => s.voice = !s.voice,
+            .Marks => s.marks = !s.marks,
+            .Copy => s.copy_requested = true,
+            .Quit => cmds.quit(),
+        }
+    }
+}
+
+priv fn load(mut shell: ui.Window, root: str) -> Option<Review> needs { std.sys.Fs, ui.WindowHost } {
+    let input = std.sys.Fs.read_text(std.path.join(root,"scrawl.json")) ?? return .None
+    let doc = std.json.decode<cueframe.Capture>(input) ?? return .None
+    if doc.keyframes.is_empty() || doc.keyframes.len() > 24 { return .None }
+    let dir = std.path.join(root,"frames")
+    let folder = std.sys.Fs.stat(dir) ?? return .None
+    if folder.kind != .Dir { return .None }
+    let photos: Vec<Photo> = []
+    let start: u64 = 0
+    let total: u64 = 0
+    for frame in doc.keyframes {
+        let name = frame.file
+        if !name.starts_with("frames/") || name.contains("..") || name.contains("\\") || name.contains(":") || name.split("/").len() != 2 { return .None }
+        let path = std.path.join(root,name)
+        let stat = std.sys.Fs.stat(path) ?? return .None
+        if stat.len > 33554432 || stat.kind != .File { return .None }
+        let bytes = std.sys.Fs.read(path) ?? return .None
+        let decoded = image.decode(bytes,image.Caps { max_pixels: 16777216 }) ?? return .None
+        total += decoded.pixels.len()
+        if total > 536870912 { return .None }
+        let texture = shell.upload_image(decoded.pixels,decoded.w.to_u64(),decoded.h.to_u64())
+        if texture.is_none() { return .None }
+        if frame.reason == "mark" { start = photos.len() }
+        photos.push(Photo { texture: texture,w: decoded.w.to_f32(),h: decoded.h.to_f32() })
+    }
+    let title = cueframe.review(cueframe.Request { op: "review",capture: doc.clone() }).text
+    let include = Vec.filled<bool>(photos.len(),true)
+    .Some(Review { doc: doc,root: root.clone(),photos: photos,active: start,title: title,include: include })
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host,ui.WindowHost } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln("cueframe-viewer BUNDLE [--snapshot OUTPUT.png]")
+            return 1
+        }
+        let snapshot = args.len() == 3 && args[1] == "--snapshot"
+        let mode: ui.SurfaceMode = if snapshot { .Headless {} } else { .Standard { min_w_pt: 1130.0, min_h_pt: 720.0 } }
+        let sh = ui.Window.open(1150.0,740.0,"Cueframe",.Dark,mode)
+        defer sh.close()
+        if !sh.is_open() { return 2 }
+        let .Some(s) = load(mut sh,args[0]) else {
+            std.sys.Stdio.eprintln("Cannot open bundle or frame.")
+            return 3
+        }
+        let scene = ui.Scene.open<Action>(1024,1150.0,740.0)
+        defer scene.close()
+        let events = Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent { kind: 0,mods: 0,a: 0,b: 0,t_ns: 0 })
+        loop {
+            let kind = scene.step_host(s,mut sh)
+            let _ = sh.present(mut scene,kind,true)
+            if snapshot { return if sh.screenshot(args[2]) { 0 } else { 4 } }
+            if !sh.poll_inputs(33,mut events,mut scene,mut s,ui.OutlineText {}) { break }
+            if s.copy_requested {
+                s.copy_requested = false
+                let ids = chosen(s)
+                let data = cueframe.brief(cueframe.Request { op: "brief",capture: s.doc.clone(),path: s.root.clone(),narration: s.voice,selected: ids.clone() })
+                s.notice = if ids.is_empty() { "Include a frame first" } else if sh.clipboard_write(data.text) { "Copied to clipboard" } else { "Clipboard unavailable" }
+                scene.invalidate()
+            }
+        }
+        0
+    }
+}
+
+test "review navigation stops at ends and excludes hidden frames" {
+    let doc = cueframe.Capture { durationMs: 2500,keyframes: [
+        cueframe.Frame { index: 1,t: 500,file: "a",reason: "click" },
+        cueframe.Frame { index: 2,t: 2000,file: "b",reason: "mark" }
+    ] }
+    let p = Photo { texture: ui.ImageId.none(),w: 800.0,h: 600.0 }
+    let s = Review { title: "Test",root: ".",doc: doc,photos: [p,p],include: [true,true] }
+    let cmds = ui.Cmds.new<Action>()
+    ui.App.on(mut s,.Back,mut cmds)
+    assert s.active == 0
+    ui.App.on(mut s,.Next,mut cmds)
+    ui.App.on(mut s,.Next,mut cmds)
+    assert s.active == 1
+    ui.App.on(mut s,.Include,mut cmds)
+    assert chosen(s) == [1]
+    ui.App.on(mut s,.Voice,mut cmds)
+    assert !s.voice
+    ui.App.on(mut s,.Copy,mut cmds)
+    assert s.copy_requested
+}
