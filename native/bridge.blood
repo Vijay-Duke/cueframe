@@ -60,3 +60,32 @@ pub fn take_still(filter:u64,config:u64,path:str) -> bool needs {Cocoa,Bridge,ob
     Cocoa.pair(data,sel(c"writeToFile:atomically:"),ns(path),1)&1==1
 }
 
+
+// SCStream stopping only ends capture. The recording delegate is the barrier
+// after which the media container and its index have been finalized.
+pub fn recording_delegate(sem:u64,errors:u64) -> u64 needs {Tray,Cocoa,Services,Bridge,objc.BlockRuntime} {
+    let owner=Tray.new_class(cls(c"NSObject"),c"CueframeRecordingDelegate",0)
+    if owner==0 {return 0}
+    let started=Services.results { _owner,_output => () }
+    defer objc.block_release(move started)
+    let complete=Services.results { _owner,_output =>
+        let _=Bridge.signal(sem)
+    }
+    defer objc.block_release(move complete)
+    let failed=Tray.callback { _owner,_output,error =>
+        if error!=0 {set(errors,c"addObject:",error)}
+        let _=Bridge.signal(sem)
+    }
+    defer objc.block_release(move failed)
+    if !Tray.add(owner,sel(c"recordingOutputDidStartRecording:"),Tray.action(started),c"v@:@") ||
+        !Tray.add(owner,sel(c"recordingOutputDidFinishRecording:"),Tray.action(complete),c"v@:@") ||
+        !Tray.add(owner,sel(c"recordingOutput:didFailWithError:"),Tray.handler(failed),c"v@:@@") {return 0}
+    Tray.register_class(owner)
+    msg(owner,c"new")
+}
+pub fn locked() -> bool needs {Cocoa} {
+    let session=Cocoa.session()
+    if session==0 {return false}
+    defer Cocoa.release(session)
+    msg(arg(session,c"objectForKey:",ns("CGSSessionScreenIsLocked")),c"boolValue")&1==1
+}

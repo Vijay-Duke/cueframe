@@ -66,6 +66,8 @@ priv fn prefs_file() -> str needs {std.sys.Env} { std.path.join(cueframe.default
 priv fn location(p:Prefs) -> str needs {std.sys.Env,std.sys.Fs} {
     if cueframe.directory(p.folder) { p.folder.clone() } else { cueframe.library() }
 }
+@derive(std.Json)
+priv struct Recent {title:str,path:str}
 priv fn populate(mut s:Review) needs {std.sys.Fs,std.sys.Env} {
     s.roots.clear()
     s.titles.clear()
@@ -76,6 +78,16 @@ priv fn populate(mut s:Review) needs {std.sys.Fs,std.sys.Env} {
         s.roots.push(path.clone())
         s.titles.push("$prefix$title")
         if s.roots.len()>=250 { break }
+    }
+    if !s.channel.is_empty() {
+        let list:Vec<Recent> = []
+        for i in 0..std.num.min(5,s.roots.len()) {
+            let photo=std.path.join(s.roots[i],"contact-sheet.png")
+            let meta=std.sys.Fs.stat(photo) ?? break
+            if meta.kind!=.File || meta.len>16777216 {break}
+            list.push(Recent {title:clip(s.titles[i],48),path:photo})
+        }
+        let _=cueframe.save("${s.channel}.recent",std.json.encode(list))
     }
     s.pinned=cueframe.file(std.path.join(s.root,".pinned"))
 }
@@ -191,6 +203,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if job=="open" { swap(mut sh,mut s,path);return [] }
         return ["import",path,"--out",dest]
     }
+    if job=="testmic" {return ["mic","watch"]}
     if job=="model" {return ["speech-model","--parakeet","--install"]}
     if job=="record" || job=="still" || job=="quick" {
         if !mac { return ["record",dest,"--source",if std.os.target_os()==2 {"desktop"} else {"x11"},"--duration","15"] }

@@ -159,6 +159,10 @@ pub fn main() -> u8 {
             if !command.is_empty() {
                 if command=="settings" {s.mode=2;sh.set_visible(true)}
                 else if command=="library" {s.mode=1;s.pending="library";sh.set_visible(true)}
+                else if command.starts_with("recent-") {
+                    let i=std.num.parse_u64(command[7..command.len()]) ?? s.roots.len()
+                    if i<s.roots.len() {s.entry=i;s.pending="switch";sh.set_visible(true)}
+                }
                 else if command=="latest" {s.pending="latest";sh.set_visible(true)}
                 else if command=="record" || command=="paste" || command=="quick" {s.pending=command.clone()}
                 else {

@@ -1,6 +1,7 @@
 namespace apple
 
 extern service Tray {
+    fn size(id:u64,sel:u64,move size:objc.CgSize) = "objc_msgSend"
     fn new_class(parent:u64,name:std.ffi.CStr,extra:u64) -> u64 = "objc_allocateClassPair"
     fn register_class(cls:u64) = "objc_registerClassPair"
     fn add(cls:u64,name:u64,impl:u64,types:std.ffi.CStr) -> bool = "class_addMethod"
@@ -27,7 +28,7 @@ priv fn url_op(url:str) -> str {
         _ => "",
     }
 }
-pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Bridge,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let base=std.path.join(std.sys.temp_dir(),"cue-panel-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
     std.sys.Fs.create_dir_mode(base,448) ?? return 2
     defer std.sys.Fs.remove_tree(base) ?? ()
@@ -67,9 +68,18 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Tray,Services,objc.BlockRunti
     item(menu,target,"Paste latest","paste")
     item(menu,target,"Library","library")
     item(menu,target,"Settings…","settings")
+    let recent=msg(cls(c"NSMenu"),c"new")
+    let row=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns("Recent captures"),0,ns(""))
+    set(row,c"setSubmenu:",recent)
     item(menu,target,"Quit Cueframe","quit")
     set(entry,c"setMenu:",menu)
     if check {
+        let sem=Bridge.semaphore(0)
+        let errors=msg(cls(c"NSMutableArray"),c"new")
+        let completion=recording_delegate(sem,errors)
+        if completion==0 {return 5}
+        set(completion,c"recordingOutputDidFinishRecording:",0)
+        if !await_result(sem) {return 5}
         set(target,c"onCommand:",arg(menu,c"itemAtIndex:",3))
         return if string(msg(mailbox,c"firstObject"))=="screen" {0} else {5}
     }
@@ -84,6 +94,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Tray,Services,objc.BlockRunti
         let date=Cocoa.real(cls(c"NSDate"),sel(c"dateWithTimeIntervalSinceNow:"),0.12)
         let event=Cocoa.four(app,sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),18446744073709551615,date,ns("kCFRunLoopDefaultMode"),1)
         if event!=0 {set(app,c"sendEvent:",event)}
+        recent_items(recent,target,channel)
         if msg(mailbox,c"count")==0 || (std.sys.Fs.exists(channel) ?? true) {continue}
         let op=string(msg(mailbox,c"firstObject"))
         set(mailbox,c"removeObjectAtIndex:",0)
@@ -105,4 +116,26 @@ test "deep links are an allowlist, never arbitrary commands" {
     assert url_op("cueframe://record")=="record"
     assert url_op("cueframe://record?after=malicious").is_empty()
     assert url_op("cueframe://send").is_empty()
+}
+
+@derive(std.Json)
+priv struct Recent {title:str,path:str}
+priv fn recent_items(menu:u64,target:u64,channel:str) needs {Cocoa,Tray,std.sys.Fs} {
+    let path="$channel.recent"
+    let raw=std.sys.Fs.read_text(path) ?? return
+    std.sys.Fs.remove(path) ?? return
+    let records=std.json.decode<Vec<Recent>>(raw) ?? return
+    let _=msg(menu,c"removeAllItems")
+    for i in 0..std.num.min(5,records.len()) {
+        let record=records[i]
+        item(menu,target,record.title,"recent-$i")
+        let row=msg(menu,c"itemArray")
+        let icon=arg(msg(cls(c"NSImage"),c"alloc"),c"initWithContentsOfFile:",ns(record.path))
+        if icon!=0 {
+            Tray.size(icon,sel(c"setSize:"),objc.CgSize {width:50.0,height:32.0})
+            set(at(row,i),c"setImage:",icon)
+            let _=msg(icon,c"release")
+        }
+    }
+    if records.is_empty() {item(menu,target,"Open library","library")}
 }

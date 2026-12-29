@@ -46,7 +46,7 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
     }
     if op == "hex" { return hex_session("",args) }
     if op=="send" && args.contains("--ssh") {return forward(root,args)}
-    if op == "send" && args.contains("--clipboard") { return clipboard(root,args.contains("--paste")) }
+    if op == "send" && args.contains("--clipboard") { return clipboard(root,args.contains("--paste"),args.contains("--chip")) }
     if op == "send" { return send_session(root,args,false) }
     if op == "retry" { return retry_jobs() }
     if op == "retranscribe" {

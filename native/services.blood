@@ -1,6 +1,9 @@
 namespace apple
 
 extern service Services {
+    fn pid(element:u64,mut pid:i32) -> i32 = "AXUIElementGetPid"
+    fn focus(element:u64,key:u64,value:u64) -> i32 = "AXUIElementSetAttributeValue"
+    fn equal(a:u64,b:u64) -> bool = "CFEqual"
     @objc_block("repeatable") fn results(f:(u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64) -> ()>
     fn recognize(id:u64,selector:u64,req:u64,block:objc.ObjcBlock<fn(u64,u64) -> ()>) -> u64 = "objc_msgSend"
     fn trusted() -> bool = "AXIsProcessTrusted"
@@ -70,7 +73,7 @@ pub fn devices(video:bool) -> Vec<str> needs {Cocoa} {
     }
     ids
 }
-pub fn service(args:Vec<str>) -> u8 needs {Cocoa,Bridge,Services,objc.BlockRuntime,std.sys.Stdio} {
+pub fn service(args:Vec<str>) -> u8 needs {Cocoa,Bridge,System,Services,objc.BlockRuntime,std.sys.Stdio} {
     let op = args[0]
     if op=="speech-model" || (op=="speech" && args.len()==2) { return speak(args) }
     if op=="devices" || op=="mic" {
@@ -94,7 +97,7 @@ pub fn service(args:Vec<str>) -> u8 needs {Cocoa,Bridge,Services,objc.BlockRunti
         let _ = msg(pb,c"clearContents")
         if Cocoa.pair(pb,sel(c"setString:forType:"),ns(args[1]),ns("public.utf8-plain-text"))&1==0 { return 2 }
         if Cocoa.pair(pb,sel(c"setData:forType:"),data,ns("public.png"))&1==0 { return 3 }
-        if args.contains("--paste") {
+        if args.contains("--paste") || (args.contains("--chip") && paste_chip()) {
             if !Services.trusted() { return 4 }
             for down in [true,false] {
                 let event = Services.keyboard(0,9,down)
@@ -108,4 +111,54 @@ pub fn service(args:Vec<str>) -> u8 needs {Cocoa,Bridge,Services,objc.BlockRunti
         return 0
     }
     64
+}
+
+// A release away from the chip only pastes if Accessibility identifies a
+// writable text control and agrees to focus that exact control.
+pub fn paste_chip() -> bool needs {Cocoa,System,Services} {
+    let p=pointer()
+    let rect=objc.CgRect.new(std.num.max(0.0,p.x-92.0),std.num.max(32.0,p.y-62.0),218.0,38.0)
+    let panel=floating(rect,false)
+    defer set(panel,c"orderOut:",0)
+    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
+    let label=arg(cls(c"NSTextField"),c"labelWithString:",ns("Copied   ·   Drag here to paste"))
+    set(label,c"setTextColor:",msg(cls(c"NSColor"),c"systemMintColor"))
+    let _=Cocoa.bounds(label,sel(c"setFrame:"),objc.CgRect.new(12.0,6.0,200.0,22.0))
+    set(msg(panel,c"contentView"),c"addSubview:",label)
+    let dragging=false
+    for _i in 0..320 {
+        pause(16.0)
+        if Cocoa.key(0,53) {break}
+        let q=pointer()
+        if !dragging && Cocoa.down(0,0) {
+            if q.x<rect.origin.x || q.x>rect.origin.x+218.0 || q.y<rect.origin.y || q.y>rect.origin.y+38.0 {break}
+            dragging=true
+            set(panel,c"orderOut:",0)
+        }
+        if dragging && !Cocoa.down(0,0) {
+            if !Services.trusted() {return false}
+            let system=System.ax_system()
+            if system==0 {return false}
+            defer Cocoa.release(system)
+            let element:u64=0
+            if System.element(system,q.x.to_f32(),q.y.to_f32(),mut element)!=0 {return false}
+            defer Cocoa.release(element)
+            let role:u64=0
+            if System.attribute(element,ns("AXRole"),mut role)!=0 {return false}
+            defer Cocoa.release(role)
+            let name=string(role)
+            if name!="AXTextField" && name!="AXTextArea" && name!="AXComboBox" {return false}
+            let pid:i32=0
+            if Services.pid(element,mut pid)!=0 {return false}
+            let app=arg(cls(c"NSRunningApplication"),c"runningApplicationWithProcessIdentifier:",pid.to_u64())
+            if arg(app,c"activateWithOptions:",2)&1==0 {return false}
+            if Services.focus(element,ns("AXFocused"),arg(cls(c"NSNumber"),c"numberWithBool:",1))!=0 {return false}
+            pause(180.0)
+            let focused:u64=0
+            if System.attribute(system,ns("AXFocusedUIElement"),mut focused)!=0 {return false}
+            defer Cocoa.release(focused)
+            return Services.equal(element,focused)
+        }
+    }
+    false
 }

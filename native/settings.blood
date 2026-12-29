@@ -40,3 +40,41 @@ pub fn setting(op:str) -> u8 needs {Cocoa,std.sys.Process,std.sys.Env,std.sys.Fs
     0
 }
 
+
+extern service Meter {
+    fn level(id:u64,selector:u64,channel:u64) -> f32 = "objc_msgSend"
+}
+pub fn measure() -> u8 needs {Meter,Cocoa,Bridge,Permissions,objc.BlockRuntime,std.sys.Process,std.sys.Env,std.sys.Clock,std.sys.Fs,std.sys.Stdio} {
+    if !input_access() {return 1}
+    let dir=std.path.join(std.sys.temp_dir(),"cue-level-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
+    std.sys.Fs.create_dir_mode(dir,448) ?? return 2
+    defer std.sys.Fs.remove_tree(dir) ?? ()
+    let file=path_url(std.path.join(dir,"sample.caf"))
+    let audio=Cocoa.three(msg(cls(c"AVAudioRecorder"),c"alloc"),sel(c"initWithURL:settings:error:"),file,msg(cls(c"NSDictionary"),c"dictionary"),0)
+    set(audio,c"setMeteringEnabled:",1)
+    if msg(audio,c"record")&1==0 {return 3}
+    defer {let _=msg(audio,c"stop");let _=msg(audio,c"deleteRecording")}
+    let main=Cocoa.frame(at(msg(cls(c"NSScreen"),c"screens"),0),sel(c"frame"))
+    let panel=floating(objc.CgRect.new(main.size.width/2.0-160.0,60.0,320.0,80.0),true)
+    defer set(panel,c"orderOut:",0)
+    let view=msg(panel,c"contentView")
+    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
+    let title=arg(cls(c"NSTextField"),c"labelWithString:",ns("Testing system microphone  ·  Esc to stop"))
+    set(title,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
+    let _=Cocoa.bounds(title,sel(c"setFrame:"),objc.CgRect.new(16.0,42.0,300.0,24.0))
+    set(view,c"addSubview:",title)
+    let meter=Cocoa.bounds(msg(cls(c"NSLevelIndicator"),c"alloc"),sel(c"initWithFrame:"),objc.CgRect.new(16.0,14.0,288.0,20.0))
+    let _=Cocoa.real(meter,sel(c"setMaxValue:"),60.0)
+    set(view,c"addSubview:",meter)
+    let peak:f32 = -160.0
+    for _i in 0..100 {
+        if Cocoa.key(0,53) {break}
+        let _=msg(audio,c"updateMeters")
+        let value=Meter.level(audio,sel(c"averagePowerForChannel:"),0)
+        let _=Cocoa.real(meter,sel(c"setDoubleValue:"),std.num.clamp(60.0+value.to_f64(),0.0,60.0))
+        peak=std.num.max(peak,value)
+        pause(60.0)
+    }
+    std.sys.Stdio.write_out("Peak level  ·  ${peak.to_i64()} dBFS") ?? return 4
+    0
+}

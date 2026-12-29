@@ -15,16 +15,17 @@ pub fn after_capture(result:ResultData,args:Vec<str>) -> ResultData needs {std.s
             return bad("Capture saved to ${result.text}. Post-capture command failed.")
         }
     }
-    if args.contains("--clipboard") { return clipboard(result.text,false) }
+    if args.contains("--clipboard") { return clipboard(result.text,false,args.contains("--switch")) }
     result.clone()
 }
-pub fn clipboard(root:str,paste:bool) -> ResultData needs {std.sys.Process,std.sys.Fs} {
+priv fn clipboard(root:str,paste:bool,chip:bool) -> ResultData needs {std.sys.Process,std.sys.Fs} {
     let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Invalid manifest")
     if !file(std.path.join(root,"contact-sheet.png")) { return bad("Missing sheet") }
     let text = brief(Request { op:"brief",capture:doc,path:fullpath(root) })
     if !text.error.is_empty() { return text }
     let params:Vec<str> = ["clipboard",text.text.clone(),std.path.join(root,"contact-sheet.png")]
     if paste { params.push("--paste") }
+    if chip {params.push("--chip")}
     if tool(apple_path(),params,"").is_none() { return bad("Could not copy") }
     done(root)
 }

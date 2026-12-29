@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 bin=${CUEFRAME_DIR:-build}
+"$bin/cueframe-apple" locked || { echo "Live test requires an unlocked macOS session" >&2; exit 77; }
 "$bin/cueframe-apple" fixture "$dir/window" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
