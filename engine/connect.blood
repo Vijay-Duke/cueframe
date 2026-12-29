@@ -1,0 +1,204 @@
+namespace cueframe
+
+// Only dial the loopback service configured on this machine. A bundle never
+// selects a host. ClientFetch performs one exchange and does not follow redirects.
+pub fn percent(s:str,paths:bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if std.text.is_ascii_alnum(b) || b=='-' || b=='_' || b=='.' || b=='~' || (paths && b=='/') {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37)
+            out.push_byte(hex.byte((b/16).to_u64()))
+            out.push_byte(hex.byte((b%16).to_u64()))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+@derive(std.Json)
+priv struct Service {
+    port:u64 = 0
+    hostname:str = ""
+    url:str = ""
+}
+pub fn endpoint() -> u64 needs {std.sys.Fs,std.sys.Env} {
+    if std.sys.Env.var("CUEFRAME_OPENCODE_PORT") is .Some(raw) { return std.num.parse_u64(raw) ?? 0 }
+    for p in [".local/state/opencode/service.json",".config/opencode/service.json"] {
+        let cfg = json_file<Service>(std.path.join(home(),p)) ?? continue
+        if cfg.url.starts_with("http://127.0.0.1:") || cfg.url.starts_with("http://localhost:") {
+            return std.num.parse_u64(cfg.url.split(":")[2].split("/")[0]) ?? 0
+        }
+        if cfg.hostname == "" || cfg.hostname == "localhost" || cfg.hostname == "127.0.0.1" { return cfg.port }
+    }
+    49374
+}
+
+@derive(std.Json)
+priv struct Receipt {
+    path:str
+    session:str
+    port:u64
+    attempts:u64
+    start:i64
+    next:i64
+    digest:str
+    reroute:bool
+}
+
+priv fn outbox() -> str needs {std.sys.Env} {
+    std.sys.Env.var("CUEFRAME_OUTBOX") ?? std.path.join(home(),"Library/Application Support/Cueframe/Outbox")
+}
+pub fn send_session(root:str,args:Vec<str>,resuming:bool) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Clock,http.Client} {
+    let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Missing manifest")
+    let old = if doc.destination is .Some(to) { to.session.clone() } else { "" }
+    let name = flag(args,"--session") ?? ""
+    if name.is_empty() && !args.contains("--recorded") { return bad("Confirm --session or --recorded") }
+    let sheet = std.path.join(root,"contact-sheet.png")
+    if !file(sheet) { return bad("Missing contact sheet") }
+    let uri = percent(fullpath(sheet).replace("\\","/"),true)
+    let d = Delivery { session:name,recorded:old,reroute:args.contains("--reroute"),attachment:"file://$uri" }
+    let chosen = destination(d)
+    if !chosen.error.is_empty() { return chosen }
+    let id = chosen.text
+    let abs = fullpath(root)
+    let message = prompt(Request { op:"prompt",capture:doc.clone(),delivery:d.clone(),path:abs.clone() })
+    if !message.error.is_empty() || args.contains("--dry-run") { return message }
+    let port = endpoint()
+    if port < 1 || port>65535 { return bad("Invalid OpenCode port") }
+    let key = std.enc.hex_str(std.crypto.sha256("$abs\n$id"))
+    let job = std.path.join(outbox(),"$key.json")
+    let digest = std.enc.hex_str(std.crypto.sha256(message.text))
+    let now = stamp()
+    let state = Receipt { path:abs.clone(),session:id.clone(),port:port,attempts:0,start:now,next:now,digest:digest.clone(),reroute:d.reroute }
+    if resuming {
+        state = json_file<Receipt>(job) ?? return bad("Missing receipt")
+        if state.port != port || state.digest != digest || state.session != id || now<state.next || now<state.start || now-state.start>=86400000 {
+            return bad("Recording, destination or retry interval changed")
+        }
+    }
+    let options = http.RequestOptions { max_response_bytes:.Some(1048576) }
+    if std.sys.Env.var("OPENCODE_PASSWORD") is .Some(password) {
+        if !password.is_empty() { options.headers.push(("Authorization","Basic ${std.enc.base64_str("opencode:$password",.Standard)}")) }
+    }
+    let url = "http://127.0.0.1:$port/api/session/$id/prompt"
+    let result = try http.Client.post(url,.Json {data:message.text.clone()},options)
+    let code:u64 = if result is .Ok(response) { response.status.to_u64() } else { 0 }
+    let outcome = retry(Delivery { status:code,age:((now-state.start)/1000).to_u64(),attempts:state.attempts })
+    if outcome.text == "sent" {
+        if file(job) { std.sys.Fs.remove(job) ?? return bad("Sent but failed to clear queue") }
+        doc.destination = .Some(Recipient {session:id.clone()})
+        if !save(std.path.join(root,"scrawl.json"),std.json.encode(doc)) { return done("Sent to $id. Unable to store receipt") }
+        return done("Sent to $id")
+    }
+    if outcome.text == "queued" && args.contains("--retry") {
+        if !directory(outbox()) && !fresh(outbox()) { return bad("No outbox") }
+        state.attempts+=1
+        state.next=now+outcome.times[0].to_i64()*1000
+        if !save(job,std.json.encode(state)) { return bad("Cannot save receipt") }
+        return done("Queued for $id")
+    }
+    bad("OpenCode delivery failed (HTTP $code)")
+}
+
+pub fn retry_jobs() -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Clock,http.Client} {
+    let rows = std.sys.Fs.list(outbox()) ?? return done("")
+    let summary = ""
+    for entry in rows {
+        if !entry.name.ends_with(".json") || entry.kind != .File { continue }
+        let path = std.path.join(outbox(),entry.name)
+        let r = json_file<Receipt>(path) ?? continue
+        if stamp()<r.next { continue }
+        let args:Vec<str> = ["--session",r.session.clone(),"--retry"]
+        if r.reroute { args.push("--reroute") }
+        let result = send_session(r.path,args,true)
+        if !result.error.is_empty() {
+            std.sys.Fs.rename(path,"$path.failed") ?? continue
+            summary.push("${result.error}\n")
+        } else { summary.push("${result.text}\n") }
+    }
+    done(summary)
+}
+
+@derive(std.Json)
+priv struct Api {
+    port:u64
+    token:str
+    apiVersion:str
+}
+@derive(std.Json)
+priv struct Engine {
+    id:str
+    installed:bool = false
+    verified:bool = false
+}
+@derive(std.Json)
+priv struct Models {
+    ready:Vec<str>
+    model:str
+}
+
+priv fn discover() -> Option<Api> needs {std.sys.Env,std.sys.Fs,http.Client} {
+    for app in ["hex","voice-control"] {
+        let dir = std.sys.Env.var("HEX_APPLICATION_SUPPORT_DIR") ?? std.path.join(home(),"Library/Application Support/$app")
+        let api = json_file<Api>(std.path.join(dir,"local-api.json")) ?? continue
+        if api.apiVersion!="2" || api.port==0 || api.port>65535 || api.token.is_empty() { continue }
+        let response = http.Client.get("http://127.0.0.1:${api.port}/health",http.RequestOptions { bearer:.Some(api.token.clone()) }) ?? continue
+        let health = std.json.decode<std.json.Value>(response.text() ?? continue) ?? continue
+        if response.status==200 && (health.get("apiVersion") ?? continue).as_str() == .Some("2") { return .Some(api) }
+    }
+    .None
+}
+pub fn hex_session(wav:str,args:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Fs,http.Client} {
+    let api = discover() ?? return bad("No Hex v2 API available")
+    let url = "http://127.0.0.1:${api.port}"
+    let options = http.RequestOptions { bearer:.Some(api.token.clone()) }
+    let response = http.Client.get("$url/models",options) ?? return bad("Hex unavailable")
+    let models = std.json.decode<Vec<Engine>>(response.text() ?? "") ?? return bad("Invalid Hex model list")
+    let ready:Vec<str> = []
+    for m in models { if m.verified && m.installed { ready.push(m.id.clone()) } }
+    let chosen = ""
+    for candidate in [flag(args,"--model") ?? "","parakeet_unified_en","parakeet_v3","parakeet_v2","whisper_large_v3_turbo"] {
+        if ready.contains(candidate) { chosen=candidate.clone();break }
+    }
+    if chosen.is_empty() { chosen=ready.get_cloned(0) ?? "" }
+    if wav.is_empty() { return done(std.json.encode(Models {ready:ready,model:chosen})) }
+    if chosen.is_empty() { return bad("Prepare a model in Hex") }
+    let lang = percent(flag(args,"--language") ?? "en",false)
+    options.headers.push(("Content-Type","audio/wav"))
+    let audio = std.sys.Fs.read(wav) ?? return bad("Missing WAV")
+    let reply = http.Client.post("$url/transcriptions?model=${percent(chosen,false)}&language=$lang",.Bytes {data:audio},options) ?? return bad("Unable to transcribe")
+    let json = std.json.decode<std.json.Value>(reply.text() ?? "") ?? return bad("Invalid Hex response")
+    let text = (json.get("transcript") ?? return bad("Missing transcript")).as_str() ?? return bad("Invalid transcript")
+    done(std.json.encode(Transcript {source:"hex:$chosen",text:text.clone(),estimated:true}))
+}
+pub fn transcribe(root:str,mut doc:Capture,args:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Process,http.Client} {
+    let wav = std.path.join(root,"audio.wav")
+    if !file(wav) {
+        let src = movie(root,doc) ?? return bad("Unsafe movie path")
+        if !ff(["-protocol_whitelist","file,pipe","-i",src,"-vn","-ar","16000","-ac","1",fullpath(wav)],"") { return bad("Cannot extract mono audio") }
+    }
+    doc.audio = "audio.wav"
+    if args.contains("--hex") {
+        let h = hex_session(wav,args)
+        if !h.error.is_empty() { return h }
+        doc.transcript = std.json.decode<Transcript>(h.text) ?? return bad("Invalid response")
+        let words = doc.transcript.text.split(" ")
+        for i in 0..words.len() {
+            doc.transcript.segments.push(Segment { text:words[i].clone(),t0:i*doc.durationMs/words.len(),t1:(i+1)*doc.durationMs/words.len() })
+        }
+    } else {
+        let path = flag(args,"--command") ?? std.sys.Env.var("CUEFRAME_TRANSCRIBER") ?? ""
+        if !file(path) || !(path.starts_with("/") || path.contains(":\\")) { return bad("Configure a local speech executable or use --hex") }
+        let raw = tool(path,[fullpath(wav)],"") ?? return bad("Transcription failed")
+        doc.transcript = std.json.decode<Transcript>(raw) ?? return bad("Expected transcript JSON")
+        doc.transcript.source = "command"
+    }
+    done(root)
+}
+test "URL values cannot inject query keys" {
+    assert percent("name=one &two",false) == "name%3Done%20%26two"
+}
+

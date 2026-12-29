@@ -1,0 +1,372 @@
+{
+  "contactSheet" : "contact-sheet.png",
+  "createdAtMs" : 1798580954921,
+  "durationMs" : 9000,
+  "events" : [
+    {
+      "kind" : "click",
+      "label" : "Invite teammates",
+      "t" : 1590,
+      "x" : 0.46000000000000002,
+      "y" : 0.51000000000000001
+    },
+    {
+      "kind" : "click",
+      "label" : "Send invite",
+      "t" : 4260,
+      "x" : 0.66000000000000003,
+      "y" : 0.68000000000000005
+    },
+    {
+      "kind" : "click",
+      "label" : "Cancel",
+      "t" : 7240,
+      "x" : 0.5,
+      "y" : 0.68000000000000005
+    }
+  ],
+  "id" : "invite",
+  "keyframes" : [
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "Starting view",
+      "file" : "frames/frame-01.png",
+      "index" : 1,
+      "reason" : "initial",
+      "said" : "Start on the sprint board.",
+      "t" : 100
+    },
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "Click · Invite teammates",
+      "file" : "frames/frame-02.png",
+      "index" : 2,
+      "reason" : "click",
+      "said" : "Open Invite teammates.",
+      "t" : 1830
+    },
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "✎m1 Pin 1 on Invitation sent at 41%, 56%",
+      "file" : "frames/frame-03.png",
+      "index" : 3,
+      "reason" : "mark",
+      "said" : "After I send, I see the confirmation.",
+      "t" : 4750
+    },
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "✎m2 circle on Send invite at 65%, 67%",
+      "file" : "frames/frame-04.png",
+      "index" : 4,
+      "reason" : "mark",
+      "said" : "But this button is still active. I can send twice.",
+      "t" : 6260
+    },
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "Click · Cancel",
+      "file" : "frames/frame-05.png",
+      "index" : 5,
+      "reason" : "click",
+      "said" : "It should close after success.",
+      "t" : 7480
+    },
+    {
+      "crop" : [
+        0,
+        0,
+        1,
+        1
+      ],
+      "event" : "Final view",
+      "file" : "frames/frame-06.png",
+      "index" : 6,
+      "reason" : "scene_change",
+      "said" : "",
+      "t" : 8940
+    }
+  ],
+  "marks" : [
+    {
+      "boxNorm" : [
+        0.41199999999999998,
+        0.56999999999999995,
+        0.41199999999999998,
+        0.56999999999999995
+      ],
+      "description" : "Pin 1 on Invitation sent at 41%, 56%",
+      "frame" : "frames/frame-03.png",
+      "id" : "m1",
+      "shape" : "pin",
+      "strokes" : [
+        0
+      ],
+      "t0" : 4750,
+      "t1" : 4750
+    },
+    {
+      "boxNorm" : [
+        0.54400000000000004,
+        0.61250000000000004,
+        0.76800000000000002,
+        0.74250000000000005
+      ],
+      "description" : "circle on Send invite at 65%, 67%",
+      "frame" : "frames/frame-04.png",
+      "id" : "m2",
+      "shape" : "circle",
+      "strokes" : [
+        1
+      ],
+      "t0" : 5540,
+      "t1" : 6260
+    }
+  ],
+  "note" : "Invite button stays active after sending",
+  "scenes" : [
+    1800,
+    7650
+  ],
+  "strokes" : [
+    {
+      "fh" : 800,
+      "fw" : 1280,
+      "on" : "Invitation sent",
+      "pin" : 1,
+      "pts" : [
+        4120,
+        5700,
+        0
+      ],
+      "t0" : 4750,
+      "t1" : 4750
+    },
+    {
+      "fh" : 800,
+      "fw" : 1280,
+      "on" : "Send invite",
+      "pts" : [
+        7680,
+        6775,
+        0,
+        7670,
+        6859,
+        15,
+        7641,
+        6943,
+        30,
+        7594,
+        7023,
+        45,
+        7529,
+        7099,
+        60,
+        7448,
+        7170,
+        75,
+        7351,
+        7234,
+        90,
+        7241,
+        7290,
+        105,
+        7120,
+        7337,
+        120,
+        6988,
+        7375,
+        135,
+        6849,
+        7402,
+        150,
+        6706,
+        7419,
+        165,
+        6560,
+        7425,
+        180,
+        6414,
+        7419,
+        195,
+        6271,
+        7402,
+        210,
+        6132,
+        7375,
+        225,
+        6001,
+        7337,
+        240,
+        5879,
+        7290,
+        255,
+        5769,
+        7234,
+        270,
+        5672,
+        7170,
+        285,
+        5591,
+        7099,
+        300,
+        5526,
+        7023,
+        315,
+        5479,
+        6943,
+        330,
+        5450,
+        6859,
+        345,
+        5440,
+        6775,
+        360,
+        5450,
+        6691,
+        375,
+        5479,
+        6607,
+        390,
+        5526,
+        6527,
+        405,
+        5591,
+        6451,
+        420,
+        5672,
+        6380,
+        435,
+        5769,
+        6316,
+        450,
+        5879,
+        6260,
+        465,
+        6000,
+        6213,
+        480,
+        6132,
+        6175,
+        495,
+        6271,
+        6148,
+        510,
+        6414,
+        6131,
+        525,
+        6560,
+        6125,
+        540,
+        6706,
+        6131,
+        555,
+        6849,
+        6148,
+        570,
+        6988,
+        6175,
+        585,
+        7120,
+        6213,
+        600,
+        7241,
+        6260,
+        615,
+        7351,
+        6316,
+        630,
+        7448,
+        6380,
+        645,
+        7529,
+        6450,
+        660,
+        7594,
+        6527,
+        675,
+        7641,
+        6607,
+        690,
+        7670,
+        6691,
+        705,
+        7680,
+        6775,
+        720
+      ],
+      "t0" : 5540,
+      "t1" : 6260
+    }
+  ],
+  "target" : {
+    "app" : "Northstar",
+    "displayId" : 0,
+    "frame" : {
+      "height" : 800,
+      "scale" : 1,
+      "width" : 1280,
+      "x" : 0,
+      "y" : 0
+    },
+    "mode" : "window"
+  },
+  "transcript" : {
+    "segments" : [
+      {
+        "t0" : 100,
+        "t1" : 1050,
+        "text" : "Start on the sprint board."
+      },
+      {
+        "t0" : 1500,
+        "t1" : 2850,
+        "text" : "Open Invite teammates."
+      },
+      {
+        "t0" : 4200,
+        "t1" : 5020,
+        "text" : "After I send, I see the confirmation."
+      },
+      {
+        "t0" : 5500,
+        "t1" : 6750,
+        "text" : "But this button is still active. I can send twice."
+      },
+      {
+        "t0" : 7360,
+        "t1" : 8190,
+        "text" : "It should close after success."
+      }
+    ],
+    "source" : "example",
+    "text" : "Start on the sprint board. Open Invite teammates. After I send, I see the confirmation. But this button is still active. I can send twice. It should close after success."
+  },
+  "version" : 1,
+  "video" : "recording.mp4"
+}

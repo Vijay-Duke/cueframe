@@ -15,6 +15,9 @@ pub struct Event {
     y1: f64 = 0.5
     label: str = ""
     app: str = ""
+    button: str = "left"
+    dx: f64 = 0.0
+    dy: f64 = 0.0
     shortcut: str = ""
 }
 
@@ -24,6 +27,8 @@ pub struct Stroke {
     t1: u64
     pts: Vec<i64> = []
     pin: u64 = 0
+    fw: u64 = 0
+    fh: u64 = 0
     laser: bool = false
     on: str = ""
 }
@@ -49,6 +54,8 @@ pub struct Segment {
 
 @derive(std.Json)
 pub struct Transcript {
+    source: str = "none"
+    estimated: bool = false
     text: str = ""
     segments: Vec<Segment> = []
     words: Vec<Segment> = []
@@ -67,6 +74,7 @@ pub struct Frame {
 
 @derive(std.Json)
 pub struct Target {
+    displayId: u64 = 0
     frame: Dimensions = Dimensions {}
     mode: str = "window"
     app: str = ""
@@ -76,7 +84,15 @@ pub struct Target {
 pub struct Capture {
     id: str = ""
     version: u64 = 1
+    @std.Json(omit_empty)
     video: str = ""
+    @std.Json(omit_empty)
+    audio: str = ""
+    source: str = ""
+    context: Map<str,str> = Map.new()
+    device: Device = Device {}
+    @std.Json(omit_empty)
+    destination: Option<Recipient> = .None
     createdAtMs: i64 = 0
     contactSheet: str = "contact-sheet.png"
     windows: Vec<Snapshot> = []
@@ -173,4 +189,18 @@ test "time syntax" {
     assert parse_time("-1").is_none()
     assert parse_time("inf").is_none()
     assert clock(73800) == "1:13"
+}
+
+@derive(std.Json)
+pub struct Recipient {
+    session: str = ""
+    via: str = "explicit"
+}
+
+@derive(std.Json)
+pub struct Device {
+    name: str = ""
+    width: u64 = 0
+    height: u64 = 0
+    capture: str = ""
 }

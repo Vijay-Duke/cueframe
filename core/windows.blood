@@ -2,7 +2,9 @@ namespace cueframe
 
 @derive(std.Json)
 pub struct Surface {
-    bounds: Vec<f64>
+    id: u64 = 0
+    app: str = ""
+    bounds: Vec<i64>
     layer: i64 = 0
     regular: bool = true
     frontmost: bool = false
@@ -16,6 +18,9 @@ pub struct Snapshot {
 
 @derive(std.Json, Copy)
 pub struct Dimensions {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    scale: f64 = 1.0
     width: f64 = 0.0
     height: f64 = 0.0
 }
@@ -38,7 +43,7 @@ pub fn contextual(c: Capture, t: u64, points: Vec<f64>, fallback: Vec<f64>) -> V
     let empty = points[0] > points[2]
     for window in c.windows[latest].windows {
         if !window.regular || window.layer != 0 || window.bounds.len() != 4 { continue }
-        let b = window.bounds
+        let b: Vec<f64> = window.bounds.map { item => item.to_f64() }
         let rect: Vec<f64> = [std.num.clamp(b[0]/dims.width,0.0,1.0),std.num.clamp(b[1]/dims.height,0.0,1.0),
             std.num.clamp((b[0]+b[2])/dims.width,0.0,1.0),std.num.clamp((b[1]+b[3])/dims.height,0.0,1.0)]
         let w = rect[2]-rect[0]
@@ -75,8 +80,8 @@ pub fn cursor_focus(c: Capture, frames: Vec<Frame>, i: u64) -> Vec<f64> {
 test "crop respects window geometry and retains activity spanning windows" {
     let doc = Capture { durationMs: 4000, target: Target { mode: "display",frame: Dimensions { width: 1000.0,height: 800.0 } },
         windows: [Snapshot { t: 0, windows: [
-            Surface { bounds: [0.0,0.0,1000.0,800.0],layer: 25 },
-            Surface { bounds: [-20.0,40.0,520.0,600.0],frontmost: true }
+            Surface { bounds: [0,0,1000,800],layer: 25 },
+            Surface { bounds: [-20,40,520,600],frontmost: true }
         ] }] }
     let full: Vec<f64> = [0.0,0.0,1.0,1.0]
     assert contextual(doc,100,[0.35,0.1,0.4,0.25],full) == [0.0,0.05,0.5,0.8]

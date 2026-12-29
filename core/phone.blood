@@ -24,7 +24,18 @@ pub struct PhoneEvent {
 }
 
 @derive(std.Json)
+pub struct ScreenChange {
+    name: str
+    t: f64
+}
+
+@derive(std.Json)
 pub struct Timeline {
+    app: str = "iPhone"
+    device: str = "iPhone"
+    context: Map<str,std.json.Value> = Map.new()
+    screen: Dimensions = Dimensions {}
+    screens: Vec<ScreenChange> = []
     width: u64 = 1
     height: u64 = 1
     touches: Vec<Touch> = []

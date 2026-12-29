@@ -13,7 +13,7 @@ pub fn flag(a: Vec<str>, key: str) -> Option<str> {
     .None
 }
 
-priv fn frames_path(root: str, name: str) -> Option<str> needs { std.sys.Fs } {
+pub fn frames_path(root: str, name: str) -> Option<str> needs { std.sys.Fs } {
     if !name.starts_with("frames/") || !name.ends_with(".png") { return .None }
     if name.contains("..") || name.contains("\\") || name.contains(":") || name.split("/").len() != 2 { return .None }
     let dir = std.path.join(root,"frames")
@@ -57,7 +57,7 @@ priv fn verify_doc(root: str, c: Capture) -> ResultData needs { std.sys.Fs } {
     ResultData { text: "OK · ${c.keyframes.len()} frames · ${c.marks.len()} marks · ${clock(c.durationMs)}" }
 }
 
-priv fn selected_frames(args: Vec<str>, c: Capture) -> Vec<u64> {
+pub fn selected_frames(args: Vec<str>, c: Capture) -> Vec<u64> {
     let ids: Vec<u64> = []
     if args.contains("--select") {
         let .Some(raw) = flag(args,"--select") else { return [] }

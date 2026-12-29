@@ -1,0 +1,97 @@
+namespace cueframe
+
+priv fn cover(mut img:image.Image,box:Vec<f64>) -> bool {
+    if box.len() != 4 || box[2] <= 0.0 || box[3] <= 0.0 || box[0]+box[2] > 1.0 || box[1]+box[3] > 1.0 { return false }
+    for n in box { if !(n >= 0.0 && n <= 1.0) { return false } }
+    let left = (box[0]*img.w.to_f64()).to_u64()
+    let top = (box[1]*img.h.to_f64()).to_u64()
+    let right = ((box[0]+box[2])*img.w.to_f64()).ceil().to_u64()
+    let bottom = ((box[1]+box[3])*img.h.to_f64()).ceil().to_u64()
+    fill_box(mut img,left,top,right-left,bottom-top,0)
+    true
+}
+pub fn share(root:str,c:Capture,args:Vec<str>) -> ResultData needs {std.sys.Fs} {
+    let out = flag(args,"--out") ?? return bad("Choose a report destination")
+    if exists(out) { return bad("Destination exists") }
+    let ids = selected_frames(args,c)
+    if ids.is_empty() || ids.len() > 120 { return bad("Invalid frame selection") }
+    let sheet = args.contains("--sheet")
+    let page = if sheet { canvas(ids.len()) } else { blank(1,1) }
+    let images:Vec<str> = []
+    let count:u64 = 0
+    let bytes:u64 = 0
+    for f in c.keyframes {
+        if !ids.contains(f.index) { continue }
+        let path = frames_path(root,f.file) ?? return bad("Unsafe image")
+        let img = open_image(path) ?? return bad("Unreadable image")
+        for i in 0..args.len() {
+            if args[i] != "--cover" { continue }
+            let fields = (args.get_cloned(i+1) ?? "").split(",")
+            if fields.len() != 5 { return bad("Use --cover FRAME,x,y,width,height") }
+            let id = std.num.parse_u64(fields[0]) ?? 0
+            if !ids.contains(id) { return bad("Cover refers to an excluded frame") }
+            if id == f.index {
+                let coords:Vec<f64> = []
+                for j in 1..5 { coords.push(std.num.parse_f64(fields[j]) ?? return bad("Invalid coordinate")) }
+                if !cover(mut img,coords) { return bad("Cover must fit inside the image") }
+            }
+        }
+        if sheet {
+            if !tile(mut page,img,count,f.index,ids.len()) { return bad("Cannot render frame") }
+        } else {
+            let data = image.png.encode(img) ?? return bad("Cannot encode image")
+            bytes += data.len()
+            if bytes > 67108864 { return bad("Select fewer images") }
+            images.push(std.enc.base64_str(data,.Standard))
+        }
+        count += 1
+    }
+    if count != ids.len() { return bad("Frame selection mismatch") }
+    if sheet {
+        if !png(page,out) { return bad("Cannot save sheet") }
+    } else {
+        let result = report(Request { op:"report",capture:c.clone(),selected:ids,images:images,
+            narration:!args.contains("--no-narration"),title:flag(args,"--title") ?? "Capture highlights" })
+        if !result.error.is_empty() { return result }
+        if !save(out,result.text) { return bad("Cannot save report") }
+    }
+    done(out)
+}
+
+pub fn extract(root:str,c:Capture,args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Env} {
+    let src = movie(root,c) ?? return bad("Unsafe or unavailable movie")
+    let zoom = args[0] == "zoom"
+    let plan = range_plan(Request { op:args[0].clone(),capture:c.clone(),
+        query:if zoom { flag(args,"--at") ?? "" } else { flag(args,"--from") ?? "0" },
+        to:flag(args,"--to") ?? "",count:std.num.parse_u64(flag(args,"--count") ?? "9") ?? 0,
+        mark:std.num.parse_u64(flag(args,"--mark") ?? "0") ?? 0 })
+    if !plan.error.is_empty() { return plan }
+    let name = if zoom { "zoom-${unique()}.png" } else { "frames-${unique()}" }
+    let dst = flag(args,"--out") ?? std.path.join(root,name)
+    if exists(dst) || (!zoom && !fresh(dst)) { return bad("Choose a fresh destination") }
+    let temp = scratch()
+    if temp.is_empty() { return bad("No temporary storage") }
+    defer discard(temp)
+    let count = plan.times.len()
+    let page = if zoom { canvas(count) } else { blank(1,1) }
+    for i in 0..count {
+        let t = plan.times[i]
+        let path = std.path.join(if zoom { temp.clone() } else { dst.clone() },"frame-${two(i+1)}-${t}ms.png")
+        let img = frame_at(src,c,t,path) ?? return bad("Cannot decode frame")
+        if zoom {
+            for s in c.strokes { if t >= s.t0 && t-std.num.min(t,s.t1) < 1300 { ink(mut img,s) } }
+            for e in c.events { if e.kind == "click" && distance(e.t,t)<450 { click(mut img,e) } }
+            if !tile(mut page,img,i,i+1,count) { return bad("Unable to tile images") }
+        }
+    }
+    if zoom && !png(page,dst) { return bad("Cannot save image") }
+    done(dst)
+}
+test "cover rejects empty and out of frame coordinates" {
+    let img = blank(20,20)
+    assert !cover(mut img,[0.2,0.0,1.0,1.0])
+    assert !cover(mut img,[0.0,0.0,0.0,1.0])
+    assert cover(mut img,[0.5,0.5,0.5,0.5])
+    assert img.pixels[1599] == 255 && img.pixels[3] == 0
+}
+

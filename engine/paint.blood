@@ -1,0 +1,138 @@
+namespace cueframe
+
+// All pixel coordinates start at the top left. The raster stays in RGBA8.
+pub fn blank(w:u64,h:u64) -> image.Image {
+    image.Image { w:w.to_u32(),h:h.to_u32(),pixels:Vec.filled<u8>(w*h*4,0) }
+}
+pub fn open_image(path:str) -> Option<image.Image> needs {std.sys.Fs} {
+    let info = std.sys.Fs.stat(path) ?? return .None
+    if info.kind != .File || info.len > 67108864 { return .None }
+    let raw = std.sys.Fs.read(path) ?? return .None
+    let img = image.decode(raw,image.Caps { max_pixels:33554432 }) ?? return .None
+    .Some(img)
+}
+pub fn png(img:image.Image,path:str) -> bool needs {std.sys.Fs} {
+    let data = image.png.encode(img) ?? return false
+    std.sys.Fs.write_atomic(path,data) ?? return false
+    true
+}
+priv fn color_at(mut img:image.Image,x:u64,y:u64,rgb:u32) {
+    let offset = (y*img.w.to_u64()+x)*4
+    img.pixels[offset] = (rgb >> 16).to_u8()
+    img.pixels[offset+1] = ((rgb >> 8) & 255).to_u8()
+    img.pixels[offset+2] = (rgb & 255).to_u8()
+    img.pixels[offset+3] = 255
+}
+pub fn fill_box(mut img:image.Image,x:u64,y:u64,w:u64,h:u64,rgb:u32) {
+    for j in y..std.num.min(y+h,img.h.to_u64()) {
+        for i in x..std.num.min(x+w,img.w.to_u64()) { color_at(mut img,i,j,rgb) }
+    }
+}
+priv fn circle(mut img:image.Image,x:i64,y:i64,r:i64,width:i64,rgb:u32) {
+    let inner = std.num.max(0,r-width)
+    for row in 0..(r*2+1).to_u64() {
+        let dy = row.to_i64()-r
+        let yy = y+dy
+        if yy < 0 || yy >= img.h.to_i64() { continue }
+        for col in 0..(r*2+1).to_u64() {
+            let dx = col.to_i64()-r
+            let xx = x+dx
+            if xx < 0 || xx >= img.w.to_i64() { continue }
+            let d = dx*dx+dy*dy
+            if d <= r*r && d >= inner*inner { color_at(mut img,xx.to_u64(),yy.to_u64(),rgb) }
+        }
+    }
+}
+priv fn number(mut img:image.Image,n:u64,x:u64,y:u64) {
+    let glyphs = ["111101101101111","010110010010111","111001111100111","111001111001111","101101111001001","111100111001111","111100111101111","111001001001001","111101111101111","111101111001111"]
+    for i in 0..2 {
+        let digit = if i == 0 { n/10%10 } else { n%10 }
+        for j in 0..15 {
+            if glyphs[digit].byte(j) == 49 { fill_box(mut img,x+12*i+j%3*3,y+j/3*3,3,3,0xffffff) }
+        }
+    }
+}
+pub fn ink(mut img:image.Image,s:Stroke) {
+    let w = img.w.to_i64()
+    let h = img.h.to_i64()
+    let x:i64 = 0
+    let y:i64 = 0
+    for i in 0..s.pts.len()/3 {
+        let nx = std.num.clamp(s.pts[i*3],0,10000)*w/10000
+        let ny = std.num.clamp(s.pts[i*3+1],0,10000)*h/10000
+        if s.pin > 0 {
+            circle(mut img,nx,ny,18,18,0xf03740)
+            number(mut img,s.pin,std.num.max(nx-10,0).to_u64(),std.num.max(ny-7,0).to_u64())
+            return
+        }
+        if i == 0 { x = nx; y = ny }
+        let steps = std.num.max(1,std.num.max(std.i64.abs(nx-x),std.i64.abs(ny-y)))
+        for j in 0..=steps.to_u64() {
+            let a = x+(nx-x)*j.to_i64()/steps
+            let b = y+(ny-y)*j.to_i64()/steps
+            circle(mut img,a,b,std.num.max(2,w/430),10,0xff3644)
+        }
+        x = nx
+        y = ny
+    }
+}
+pub fn click(mut img:image.Image,e:Event) {
+    let x = if e.kind == "drag" { e.x1 } else { e.x }
+    let y = if e.kind == "drag" { e.y1 } else { e.y }
+    circle(mut img,(std.num.clamp(x,0.0,1.0)*img.w.to_f64()).to_i64(),(std.num.clamp(y,0.0,1.0)*img.h.to_f64()).to_i64(),18,4,0xff454e)
+}
+pub fn paste(mut dst:image.Image,img:image.Image,x:u64,y:u64) {
+    let w = dst.w.to_u64()
+    let iw = img.w.to_u64()
+    if x+iw > w || y+img.h.to_u64() > dst.h.to_u64() { return }
+    for j in 0..img.h.to_u64() {
+        let offset = ((y+j)*w+x)*4
+        for i in 0..iw*4 { dst.pixels[offset+i] = img.pixels[j*iw*4+i] }
+    }
+}
+pub fn crop_image(img:image.Image,b:Vec<f64>) -> image.Image {
+    if b.len() != 4 || b == [0.0,0.0,1.0,1.0] { return img.clone() }
+    let x = std.num.clamp((b[0]*img.w.to_f64()+0.5).to_u64(),0,img.w.to_u64()-1)
+    let y = std.num.clamp((b[1]*img.h.to_f64()+0.5).to_u64(),0,img.h.to_u64()-1)
+    let w = std.num.clamp((b[2]*img.w.to_f64()+0.5).to_u64(),x+1,img.w.to_u64())-x
+    let h = std.num.clamp((b[3]*img.h.to_f64()+0.5).to_u64(),y+1,img.h.to_u64())-y
+    let out = blank(w,h)
+    for j in 0..h {
+        let start = ((y+j)*img.w.to_u64()+x)*4
+        for i in 0..w*4 { out.pixels[j*w*4+i] = img.pixels[start+i] }
+    }
+    out
+}
+
+pub fn canvas(count:u64) -> image.Image {
+    let cols:u64 = if count == 1 { 1 } else if count <= 4 { 2 } else if count <= 12 { 3 } else { 5 }
+    let rows = (count+cols-1)/cols
+    let img = blank(std.num.min(720,2400/cols)*cols,std.num.min(580,7200/rows)*rows)
+    fill_box(mut img,0,0,2400,7200,0x191a1f)
+    img
+}
+pub fn tile(mut page:image.Image,img:image.Image,i:u64,n:u64,count:u64) -> bool {
+    let cols:u64 = if count == 1 { 1 } else if count <= 4 { 2 } else if count <= 12 { 3 } else { 5 }
+    let w = page.w.to_u64()/cols
+    let h = page.h.to_u64()/((count+cols-1)/cols)
+    let k = std.num.min((w-12).to_f64()/img.w.to_f64(),(h-12).to_f64()/img.h.to_f64())
+    let iw = std.num.max(1,(img.w.to_f64()*k).to_u64())
+    let ih = std.num.max(1,(img.h.to_f64()*k).to_u64())
+    let small = image.resize(img,iw.to_u32(),ih.to_u32()) ?? return false
+    let x = i%cols*w+(w-iw)/2
+    let y = i/cols*h+(h-ih)/2
+    paste(mut page,small,x,y)
+    fill_box(mut page,x+6,y+6,35,27,0x20212b)
+    number(mut page,n,x+13,y+12)
+    true
+}
+
+test "cropping and inking use the same origin" {
+    let img = blank(100,100)
+    ink(mut img,Stroke { t0:0,t1:50,pts:[1000,2000,0,3000,2000,50] })
+    let sub = crop_image(img,[0.1,0.1,0.4,0.6])
+    assert sub.w == 30 && sub.h == 50
+    assert sub.pixels[(10*30+5)*4] == 255
+    assert sub.pixels[0] == 0
+}
+

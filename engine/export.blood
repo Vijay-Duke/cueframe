@@ -1,0 +1,125 @@
+namespace cueframe
+
+// Translate camera keyframes to piecewise linear FFmpeg expressions. Use a
+// balanced tree so long recordings don't exceed the expression depth limit.
+priv fn track(keys:Vec<Vec<f64>>,lo:u64,hi:u64,channel:u64) -> str {
+    let a = keys[lo]
+    let b = keys[hi]
+    if hi <= lo+1 {
+        let from = a[channel]
+        let delta = b[channel]-from
+        if delta.abs() < 0.00001 || a[0] == b[0] { return "$from" }
+        return "(${from}+(${delta})*clip((in_time*1000-${a[0]})/${b[0]-a[0]},0,1))"
+    }
+    let mid = (lo+hi)/2
+    "if(lt(in_time*1000,${keys[mid][0]}),${track(keys,lo,mid,channel)},${track(keys,mid,hi,channel)})"
+}
+priv fn movement(plan:ResultData,w:u64,h:u64,fps:u64) -> str {
+    if plan.camera.is_empty() { return "scale=$w:$h:flags=lanczos" }
+    let keys:Vec<Vec<f64>> = []
+    let step = std.num.max(5,plan.camera.len()/100+1)
+    let bounds = plan.crop
+    let width = bounds[2]-bounds[0]
+    for i in 0..plan.camera.len() {
+        if i%step != 0 && i+1 != plan.camera.len() { continue }
+        let frame = plan.camera[i]
+        keys.push([frame[0],(frame[1]-bounds[0])/width,(frame[2]-bounds[1])/width,width/(frame[3]-frame[1])])
+    }
+    let end = keys.len()-1
+    "zoompan=z='${track(keys,0,end,3)}':x='iw*${track(keys,0,end,1)}':y='ih*${track(keys,0,end,2)}':d=1:s=${w}x$h:fps=$fps"
+}
+priv fn overlay(mut cmd:Vec<str>,mut graph:str,layer:image.Image,n:u64,a:u64,b:u64,tmp:str) -> bool needs {std.sys.Fs} {
+    let path = std.path.join(tmp,"ink-$n.png")
+    if !png(layer,path) { return false }
+    cmd.push("-i")
+    cmd.push(path)
+    graph.push("[$n:v]overlay=enable='between(t,${a.to_f64()/1000.0},${b.to_f64()/1000.0})':eof_action=repeat,")
+    true
+}
+pub fn export_video(root:str,c:Capture,args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs,std.sys.Env,std.sys.Clock} {
+    let src = movie(root,c) ?? return bad("Unsafe or missing movie")
+    let phone_only = args[0] == "compress-phone"
+    if phone_only && (c.video != "recording.mov" || c.device.capture != "mirror") { return bad("Choose a cabled iPhone MOV recording") }
+    let out = if phone_only { std.path.join(root,"recording.mp4") } else { flag(args,"--out") ?? return bad("Specify --out FILE.mp4") }
+    if exists(out) || !std.text.lower(out).ends_with(".mp4") { return bad("Choose a new MP4 output") }
+    let v = probe(src) ?? return bad("Unreadable movie")
+    let fps = std.num.parse_u64(flag(args,"--fps") ?? "30") ?? 0
+    let size = if phone_only { 1600 } else { std.num.parse_u64(flag(args,"--size") ?? "1920") ?? 0 }
+    if fps == 0 || fps > 120 || size < 64 || size > 8192 { return bad("Invalid size or rate") }
+    let mode = flag(args,"--crop") ?? "auto"
+    let zoom = args.contains("--zoom") && !phone_only
+    let plan = camera(Request { op:"camera",capture:c.clone(),full:phone_only || mode == "full",zoom:zoom })
+    let b = plan.crop.clone()
+    if mode != "full" && mode != "auto" {
+        let coords = mode.split(",")
+        if zoom || coords.len() != 4 { return bad("Choose either fixed crop or automatic zoom") }
+        let pixels = false
+        for i in 0..4 {
+            b[i] = std.num.parse_f64(coords[i]) ?? return bad("Invalid crop")
+            if !(b[i]>=0.0 && b[i]<=16384.0) { return bad("Invalid crop") }
+            if b[i]>1.0 { pixels=true }
+        }
+        if pixels { for i in 0..4 { b[i] /= if i%2==0 { v.w.to_f64() } else { v.h.to_f64() } } }
+        b[2] += b[0]
+        b[3] += b[1]
+    }
+    if b[2]>1.0 || b[3]>1.0 || b[2]<=b[0] || b[3]<=b[1] { return bad("Invalid crop") }
+    let cw = ((b[2]-b[0])*v.w.to_f64()+0.5).to_u64()
+    let ch = ((b[3]-b[1])*v.h.to_f64()+0.5).to_u64()
+    if cw<2 || ch<2 { return bad("Empty crop") }
+    let w = std.num.max(2,cw*size/std.num.max(size,std.num.max(cw,ch))/2*2)
+    let h = std.num.max(2,ch*size/std.num.max(size,std.num.max(cw,ch))/2*2)
+    let x = (b[0]*v.w.to_f64()).to_u64()
+    let y = (b[1]*v.h.to_f64()).to_u64()
+    let cmd:Vec<str> = ["-protocol_whitelist","file,pipe","-i",src.clone()]
+    let temp = scratch()
+    if temp.is_empty() { return bad("Cannot stage export") }
+    defer discard(temp)
+    let graph = "[0:v]fps=$fps,"
+    let n:u64 = 1
+    if !phone_only && !args.contains("--no-ink") {
+        for s in c.strokes {
+            if s.t0 > v.length { continue }
+            if n>128 { return bad("Too many overlays for one export") }
+            let layer = blank(v.w,v.h)
+            ink(mut layer,s)
+            if !overlay(mut cmd,mut graph,layer,n,s.t0,std.num.min(s.t1,v.length)+1300,temp) { return bad("Cannot render ink") }
+            n+=1
+        }
+    }
+    if !phone_only && !args.contains("--no-clicks") {
+        for e in c.events {
+            if e.kind != "click" || e.t>v.length { continue }
+            if n>128 { return bad("Too many clicks. Use --no-clicks") }
+            let layer = blank(v.w,v.h)
+            click(mut layer,e)
+            if !overlay(mut cmd,mut graph,layer,n,e.t,e.t+400,temp) { return bad("Cannot render click") }
+            n+=1
+        }
+    }
+    graph.push("crop=$cw:$ch:$x:$y,${movement(plan,w,h,fps)},setsar=1,format=yuv420p[film]")
+    let codec = if args.contains("--hevc") || phone_only { "libx265" } else { "libx264" }
+    let audio = std.path.join(root,"audio.wav")
+    let external = !v.sound && c.audio=="audio.wav" && file(audio)
+    if external { cmd.push("-i");cmd.push(fullpath(audio)) }
+    for a in ["-filter_complex",graph,"-map","[film]","-map",if external { "$n:a:0" } else { "0:a:0?" },"-c:v",codec,"-preset","veryfast","-c:a","aac","-movflags","+faststart","-t","${v.length}ms",fullpath(out)] { cmd.push(a.clone()) }
+    if !ff(cmd,"") { return bad("FFmpeg export failed. Check encoder availability and output path") }
+    if phone_only {
+        let generated = probe(out) ?? return bad("Cannot validate new movie")
+        let info = std.sys.Fs.stat(out) ?? return bad("Cannot read output")
+        let old = std.sys.Fs.stat(src) ?? return bad("Cannot read original")
+        if info.len>=old.len || distance(generated.length,v.length)>200 || (v.sound && !generated.sound) {
+            std.sys.Fs.remove(out) ?? return bad("Could not discard invalid output")
+            return done("Original retained")
+        }
+        let updated = c.clone()
+        updated.video = "recording.mp4"
+        if !manifest(root,updated) { return bad("Cannot switch to new movie") }
+        let trash = std.path.join(library(),".Trash")
+        std.sys.Fs.make_dir_all(trash) ?? return done("Compressed. Original retained")
+        std.sys.Fs.rename(src,std.path.join(trash,"original-${unique()}.mov")) ?? return done("Compressed. Original retained")
+        return done("Compressed")
+    }
+    done(out)
+}
+

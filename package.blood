@@ -1,6 +1,14 @@
 Package {
     name: "cueframe"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "cueframe.main"
-    ffi: Ffi { symbols: ["cue_run"] }
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
 }

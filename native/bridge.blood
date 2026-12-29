@@ -1,0 +1,62 @@
+namespace apple
+
+extern service Bridge {
+    @objc_block("once") fn callback(f: (u64,u64) -> ()) -> objc.OnceBlock<fn(u64,u64) -> ()>
+    @objc_block("once") fn finish(f: u64 -> ()) -> objc.OnceBlock<fn(u64) -> ()>
+    fn request(id:u64,selector:u64,block:objc.OnceBlock<fn(u64,u64) -> ()>) = "objc_msgSend"
+    fn image(id:u64,selector:u64,filter:u64,config:u64,block:objc.OnceBlock<fn(u64,u64) -> ()>) = "objc_msgSend"
+    fn control(id:u64,selector:u64,block:objc.OnceBlock<fn(u64) -> ()>) = "objc_msgSend"
+    fn semaphore(n:i64) -> u64 = "dispatch_semaphore_create"
+    fn signal(s:u64) -> i64 = "dispatch_semaphore_signal"
+    fn wait(s:u64,t:u64) -> i64 = "dispatch_semaphore_wait"
+    fn after(now:u64,delta:i64) -> u64 = "dispatch_time"
+}
+
+pub fn await_result(sem:u64) -> bool needs {Bridge,Cocoa} {
+    for _i in 0..1200 {
+        if Bridge.wait(sem,Bridge.after(0,5000000))==0 { return true }
+        pause(5.0)
+    }
+    false
+}
+pub fn content() -> u64 needs {Cocoa,Bridge,objc.BlockRuntime} {
+    let sem = Bridge.semaphore(0)
+    let result = msg(cls(c"NSMutableArray"),c"new")
+    let reply = Bridge.callback { value,error =>
+        if value!=0 && error==0 { set(result,c"addObject:",value) }
+        let _ = Bridge.signal(sem)
+    }
+    Bridge.request(cls(c"SCShareableContent"),sel(c"getShareableContentWithCompletionHandler:"),reply)
+    defer objc.once_block_release(move reply)
+    if !await_result(sem) { return 0 }
+    msg(result,c"firstObject")
+}
+pub fn control(stream:u64,start:bool) -> bool needs {Cocoa,Bridge,objc.BlockRuntime} {
+    let sem = Bridge.semaphore(0)
+    let errors = msg(cls(c"NSMutableArray"),c"new")
+    let cb = Bridge.finish { error =>
+        if error!=0 { set(errors,c"addObject:",error) }
+        let _ = Bridge.signal(sem)
+    }
+    defer objc.once_block_release(move cb)
+    let action = if start { c"startCaptureWithCompletionHandler:" } else { c"stopCaptureWithCompletionHandler:" }
+    Bridge.control(stream,sel(action),cb)
+    await_result(sem) && msg(errors,c"count")==0
+}
+pub fn take_still(filter:u64,config:u64,path:str) -> bool needs {Cocoa,Bridge,objc.BlockRuntime} {
+    let sem = Bridge.semaphore(0)
+    let list = msg(cls(c"NSMutableArray"),c"new")
+    let cb = Bridge.callback { image,error =>
+        if image!=0 && error==0 {
+            let buffer = arg(msg(cls(c"NSBitmapImageRep"),c"alloc"),c"initWithCGImage:",image)
+            if buffer!=0 { set(list,c"addObject:",buffer) }
+        }
+        let _ = Bridge.signal(sem)
+    }
+    defer objc.once_block_release(move cb)
+    Bridge.image(cls(c"SCScreenshotManager"),sel(c"captureImageWithFilter:configuration:completionHandler:"),filter,config,cb)
+    if !await_result(sem) { return false }
+    let data = Cocoa.pair(msg(list,c"firstObject"),sel(c"representationUsingType:properties:"),4,msg(cls(c"NSDictionary"),c"dictionary"))
+    Cocoa.pair(data,sel(c"writeToFile:atomically:"),ns(path),1)&1==1
+}
+

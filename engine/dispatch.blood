@@ -1,0 +1,40 @@
+namespace cueframe
+
+pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Stdio,std.sys.Net,std.sys.Poll,http.Client} {
+    let args = a.clone()
+    let op = args.get_cloned(0) ?? "app"
+    if op == "--version" { return done("Cueframe 0.2.0 · Blood") }
+    if op == "skill" { return done(std.sys.Fs.read_text(std.path.join(assets(),"SKILL.md")) ?? return bad("Skill unavailable")) }
+    if op == "record" && args.contains("--source") { return after_capture(record_command(args),args) }
+    if op == "record" || op == "screenshot" { return native_capture(args) }
+    if op == "doctor" || op == "devices" || op == "mic" || op == "speech-model" { return apple_call(args) }
+    if op == "clean" { return clean_library(args) }
+    if op == "serve" || op == "dev" { return listen(args) }
+    if op == "link" { return pairing(args) }
+    if op == "route" { return current_route() }
+    if args.len() > 1 && args[1] == "latest" {
+        args[1] = library_items(library()).get_cloned(0) ?? return bad("No captures yet")
+    }
+    let root = args.get_cloned(1) ?? ""
+    if op == "demo" || op == "import" || op == "recover" || op == "reprocess" || op == "autocrop" {
+        return create_bundle(root,args)
+    }
+    if op == "hex" { return hex_session("",args) }
+    if op == "send" && args.contains("--clipboard") { return clipboard(root) }
+    if op == "send" { return send_session(root,args,false) }
+    if op == "retry" { return retry_jobs() }
+    if op == "retranscribe" {
+        let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Missing manifest")
+        let r = transcribe(root,mut doc,args)
+        if !r.error.is_empty() { return r }
+        return materialize(root,mut doc,args)
+    }
+    if op == "pin" { return unpin(root,args.contains("--off")) }
+    if op == "export" || op == "compress-phone" || op == "zoom" || op == "frames" || (op == "report" && args.contains("--out")) {
+        let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Invalid manifest")
+        if op == "export" || op == "compress-phone" { return export_video(root,doc,args) }
+        if op == "report" { return share(root,doc,args) }
+        return extract(root,doc,args)
+    }
+    commands(args)
+}

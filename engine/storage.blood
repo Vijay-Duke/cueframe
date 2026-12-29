@@ -1,0 +1,124 @@
+namespace cueframe
+
+pub fn bad(message:str) -> ResultData { ResultData { error:message.clone() } }
+pub fn done(message:str) -> ResultData { ResultData { text:message.clone() } }
+pub fn exists(path:str) -> bool needs {std.sys.Fs} { std.sys.Fs.exists(path) ?? false }
+pub fn file(path:str) -> bool needs {std.sys.Fs} {
+    let info = std.sys.Fs.stat(path) ?? return false
+    info.kind == .File
+}
+pub fn directory(path:str) -> bool needs {std.sys.Fs} {
+    let info = std.sys.Fs.stat(path) ?? return false
+    info.kind == .Dir
+}
+pub fn fullpath(path:str) -> str needs {std.sys.Fs} {
+    if exists(path) { return std.sys.Fs.resolve(path) ?? "" }
+    let cwd = std.sys.Fs.resolve(".") ?? ""
+    std.path.normalize(std.path.join(cwd,path))
+}
+pub fn json_file<T: std.Json>(path:str) -> Option<T> needs {std.sys.Fs} {
+    let stat = std.sys.Fs.stat(path) ?? return .None
+    if stat.kind != .File || stat.len > 67108864 { return .None }
+    let raw = std.sys.Fs.read_text(path) ?? return .None
+    let value = std.json.decode<T>(raw) ?? return .None
+    .Some(value)
+}
+pub fn save(path:str, data:str) -> bool needs {std.sys.Fs} {
+    std.sys.Fs.write_atomic(path,data) ?? return false
+    true
+}
+pub fn copy_file(src:str,dest:str) -> bool needs {std.sys.Fs} {
+    if !file(src) { return false }
+    let _ = std.sys.Fs.copy_file_with(src,dest,std.sys.CopyOptions { overwrite:.FailIfExists }) ?? return false
+    true
+}
+pub fn fresh(path:str) -> bool needs {std.sys.Fs} {
+    if path.is_empty() || exists(path) { return false }
+    let parent = std.path.parent(path) ?? "."
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent) ?? return false }
+    std.sys.Fs.create_dir_mode(path,448) ?? return false
+    true
+}
+pub fn stamp() -> i64 needs {std.sys.Clock} { std.sys.Clock.wall().ns/1000000 }
+pub fn unique() -> str needs {std.sys.Clock,std.sys.Process} { "${stamp()}-${std.sys.Process.pid()}-${std.sys.Clock.now()%1000000}" }
+pub fn scratch() -> str needs {std.sys.Clock,std.sys.Process,std.sys.Fs,std.sys.Env} {
+    let path = std.path.join(std.sys.temp_dir(),"cue-${unique()}")
+    if fresh(path) { path } else { "" }
+}
+pub fn discard(path:str) needs {std.sys.Fs} { std.sys.Fs.remove_tree(path) ?? return }
+pub fn bin_dir() -> str needs {std.sys.Process} { std.path.parent(std.sys.Process.self_path() ?? ".") ?? "." }
+pub fn home() -> str needs {std.sys.Env} {
+    std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "."
+}
+pub fn assets() -> str needs {std.sys.Process,std.sys.Fs} {
+    let parent = std.path.parent(bin_dir()) ?? "."
+    for p in [std.path.join(bin_dir(),"assets"),std.path.join(parent,"Resources"),std.path.join(parent,"assets")] {
+        if file(std.path.join(p,"invite.json")) { return p.clone() }
+    }
+    ""
+}
+pub fn library() -> str needs {std.sys.Env} {
+    std.sys.Env.var("CUEFRAME_HOME") ?? std.path.join(home(),"Library/Application Support/Cueframe/Captures")
+}
+pub fn library_items(root:str) -> Vec<str> needs {std.sys.Fs} {
+    let rows = std.sys.Fs.list(root) ?? return []
+    let dirs:Vec<str> = []
+    let times:Map<str,i64> = Map.new()
+    for e in rows {
+        if e.kind != .Dir || !e.name.ends_with(".scrawl") { continue }
+        let path = std.path.join(root,e.name)
+        let stat = std.sys.Fs.stat(std.path.join(path,"scrawl.json")) ?? continue
+        if stat.kind != .File { continue }
+        times.insert(path.clone(),stat.modified.ns)
+        dirs.push(path)
+    }
+    dirs.sort_by { a,b => (times.get(b) ?? 0).cmp(times.get(a) ?? 0) }
+    dirs
+}
+pub fn unpin(root:str,off:bool) -> ResultData needs {std.sys.Fs} {
+    let path = std.path.join(root,".pinned")
+    if !file(std.path.join(root,"scrawl.json")) { return bad("No capture here") }
+    if off {
+        if file(path) { std.sys.Fs.remove(path) ?? return bad("Unable to unpin") }
+    } else if !save(path,"protected\n") { return bad("Unable to pin") }
+    done(root)
+}
+pub fn clean_library(args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Process} {
+    let days = std.num.parse_u64(flag(args,"--days") ?? "0") ?? 1
+    if days != 0 && days != 7 && days != 30 { return bad("Choose 0, 7 or 30 days") }
+    let text = ""
+    for root in library_items(library()) {
+        let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? continue
+        let meta = std.sys.Fs.stat(std.path.join(root,"scrawl.json")) ?? continue
+        if doc.createdAtMs <= 0 || doc.createdAtMs > stamp() { continue }
+        let idle = std.num.max(0,stamp()-meta.modified.ns/1000000)
+        let decision = cleanup(Storage { age:((stamp()-doc.createdAtMs)/1000).to_u64(),idle:(idle/1000).to_u64(),
+            days:days,pinned:exists(std.path.join(root,".pinned")),pending:exists(std.path.join(root,"unfinished.json")) })
+        if decision == "keep" { continue }
+        text.push("$decision $root\n")
+        if args.contains("--dry-run") { continue }
+        let trash = std.path.join(library(),".Trash")
+        let dest = std.path.join(trash,"cue-${unique()}.scrawl")
+        if decision == "bundle" {
+            std.sys.Fs.make_dir_all(trash) ?? return bad("Cannot create Trash")
+            std.sys.Fs.rename(root,dest) ?? return bad("Cannot move recording to Trash")
+        } else {
+            if !fresh(dest) { return bad("Cannot create recovery directory") }
+            for name in ["recording.mp4","recording.mov","audio.wav","zoom"] {
+                let from = std.path.join(root,name)
+                if exists(from) { std.sys.Fs.rename(from,std.path.join(dest,name)) ?? return bad("Cannot move media") }
+            }
+        }
+    }
+    done(text)
+}
+test "library ignores incomplete folders and refuses overwrite" {
+    provide { std.sys.MemFs } {
+        assert fresh("/test/incomplete.scrawl")
+        assert !fresh("/test/incomplete.scrawl")
+        assert library_items("/test").is_empty()
+        assert save("/test/incomplete.scrawl/scrawl.json","{}")
+        assert library_items("/test").len() == 1
+    }
+}
+

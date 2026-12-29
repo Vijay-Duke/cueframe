@@ -1,0 +1,222 @@
+namespace cueframe
+
+pub fn tool(program:str,args:Vec<str>,cwd:str) -> Option<str> needs {std.sys.Process,std.sys.Fs} {
+    let binary = program.clone()
+    if program == "ffmpeg" || program == "ffprobe" || program == "ffplay" || program == "qrencode" || program == "tesseract" {
+        for prefix in [bin_dir(),"/opt/homebrew/bin","/usr/local/bin","/usr/bin"] {
+            let p = std.path.join(prefix,program)
+            if file(p) { binary = p.clone(); break }
+        }
+    }
+    let cmd = std.sys.command(binary)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.timeout_ns = 7200000000000
+    let result = std.sys.Process.run(cmd) ?? return .None
+    .Some(result.stdout.clone())
+}
+
+pub fn ff(args:Vec<str>,cwd:str) -> bool needs {std.sys.Process,std.sys.Fs} {
+    let options:Vec<str> = ["-v","error","-nostdin","-n","-filter_threads","2","-filter_complex_threads","2"]
+    for a in args { options.push(a.clone()) }
+    tool("ffmpeg",options,cwd).is_some()
+}
+pub fn movie(root:str,c:Capture) -> Option<str> needs {std.sys.Fs} {
+    let name = c.video
+    if name.is_empty() || name.contains("/") || name.contains("\\") || name.contains(":") || name.starts_with(".") { return .None }
+    let path = std.path.join(root,name)
+    if !file(path) { return .None }
+    .Some(fullpath(path))
+}
+@derive(std.Json)
+priv struct StreamInfo {
+    codec_type:str
+    width:u64 = 0
+    height:u64 = 0
+    duration:str = ""
+}
+@derive(std.Json)
+priv struct Probe {
+    streams:Vec<StreamInfo>
+}
+pub struct Video {
+    w:u64 = 0
+    h:u64 = 0
+    length:u64 = 0
+    sound:bool = false
+}
+pub fn probe(path:str) -> Option<Video> needs {std.sys.Process,std.sys.Fs} {
+    if !file(path) { return .None }
+    let raw = tool("ffprobe",["-v","error","-protocol_whitelist","file,pipe","-show_entries","stream=codec_type,width,height,duration","-of","json",fullpath(path)],"") ?? return .None
+    let p = std.json.decode<Probe>(raw) ?? return .None
+    let v = Video {}
+    for s in p.streams {
+        if s.codec_type == "audio" { v.sound = true }
+        if s.codec_type == "video" && v.w == 0 {
+            v.w = s.width
+            v.h = s.height
+            v.length = parse_time(s.duration) ?? 0
+        }
+    }
+    if v.length == 0 || v.length > 86400000 || v.w < 2 || v.h < 2 || v.w > 16384 || v.h > 16384 || v.w*v.h > 33554432 { return .None }
+    .Some(v)
+}
+
+pub fn frame_at(src:str,c:Capture,t:u64,path:str) -> Option<image.Image> needs {std.sys.Process,std.sys.Fs} {
+    let ms = std.num.min(t-std.num.min(c.videoOffsetMs,t),c.durationMs-std.num.min(c.durationMs,80))
+    for offset in [ms,ms-std.num.min(ms,950),0] {
+        if ff(["-ss","${offset}ms","-protocol_whitelist","file,pipe","-i",src.clone(),"-frames:v","1",path.clone()],"") && file(path) {
+            return open_image(path)
+        }
+    }
+    .None
+}
+
+pub fn scene_times(src:str,duration:u64) -> Vec<u64> needs {std.sys.Process,std.sys.Fs} {
+    let stride = std.num.max(450,duration/220)
+    let args:Vec<str> = ["-v","error","-nostdin","-protocol_whitelist","file,pipe","-i",src.clone(),"-an","-vf","fps=1000/$stride,scale=64:36,select='gt(scene,0.035)',metadata=print:file=-","-f","null","-"]
+    let reply = tool("ffmpeg",args,"") ?? return []
+    let result:Vec<u64> = []
+    for line in reply.lines() {
+        let fields = line.split("pts_time:")
+        if fields.len() == 2 {
+            let time = parse_time(fields[1]) ?? continue
+            if time > 0 && time < duration { result.push(time) }
+        }
+    }
+    result
+}
+pub fn manifest(root:str,c:Capture) -> bool needs {std.sys.Fs} {
+    let summary = brief(Request { op:"brief",capture:c.clone(),path:fullpath(root) })
+    if !summary.error.is_empty() || !save(std.path.join(root,"summary.md"),summary.text) { return false }
+    save(std.path.join(root,"scrawl.json"),std.json.encode(c))
+}
+
+pub fn materialize(root:str,mut c:Capture,args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Env} {
+    let src = movie(root,c) ?? return bad("Unsafe or missing recording")
+    let pending = std.path.join(root,"unfinished.json")
+    if !save(pending,std.json.encode(c)) { return bad("Cannot checkpoint capture") }
+    let staging = scratch()
+    if staging.is_empty() { return bad("Cannot create staging folder") }
+    defer discard(staging)
+    let margin = std.num.parse_f64(flag(args,"--margin") ?? "0.16") ?? return bad("Invalid margin")
+    if !(margin >= 0.0 && margin <= 0.5) { return bad("Margin must be between 0 and 0.5") }
+    let plan = build(Request { op:"build",capture:c.clone(),full:args.contains("--full"),margin:margin })
+    c.marks = plan.marks.clone()
+    c.keyframes = plan.keyframes.clone()
+    let display = c.target.mode == "display"
+    for folder in ["frames","frames-full"] {
+        if !display && folder == "frames-full" { continue }
+        let path = std.path.join(root,folder)
+        if !directory(path) && !fresh(path) { return bad("Unsafe frame destination") }
+    }
+    let count = c.keyframes.len()
+    let sheet = canvas(count)
+    let full = if display { canvas(count) } else { blank(1,1) }
+    for i in 0..count {
+        let f = c.keyframes[i]
+        let name = "frame-${two(i+1)}.png"
+        let img = frame_at(src,c,f.t,std.path.join(staging,name)) ?? return bad("Cannot extract frame ${i+1}")
+        for e in c.events {
+            if (e.kind == "click" || e.kind == "drag") && distance(f.t,std.num.max(e.t,e.t1)) <= 500 { click(mut img,e) }
+        }
+        for m in c.marks {
+            if m.frame != f.file { continue }
+            for id in m.strokes { if id < c.strokes.len() { ink(mut img,c.strokes[id]) } }
+        }
+        if display {
+            if !png(img,std.path.join(root,"frames-full/$name")) || !tile(mut full,img,i,i+1,count) { return bad("Cannot save full frame") }
+            img = crop_image(img,f.crop)
+        }
+        if !png(img,std.path.join(root,f.file)) || !tile(mut sheet,img,i,i+1,count) { return bad("Cannot write frame") }
+    }
+    if display && !png(full,std.path.join(root,"contact-sheet-full.png")) { return bad("Cannot write full sheet") }
+    if !png(sheet,std.path.join(root,"contact-sheet.png")) || !manifest(root,c) { return bad("Cannot finish capture") }
+    std.sys.Fs.remove(pending) ?? return bad("Cannot finish recovery")
+    done(root)
+}
+
+pub fn attach_timeline(mut c:Capture,p:Timeline) {
+    let log = p.clone()
+    if p.screen.width >= 1.0 && p.screen.width <= 65536.0 { log.width = p.screen.width.to_u64() }
+    if p.screen.height >= 1.0 && p.screen.height <= 65536.0 { log.height = p.screen.height.to_u64() }
+    let data = phone(log)
+    c.target.app = p.app.clone()
+    c.target.mode = "device"
+    c.device = Device { name:p.device.clone(),capture:"scrawlkit",width:log.width,height:log.height }
+    c.source = "iphone"
+    c.flags = data.times.clone()
+    c.strokes = data.strokes.clone()
+    c.events = data.events.clone()
+    for e in mut c.events { if e.kind != "app_event" { e.button = "touch" } }
+    for s in mut c.strokes { s.fw = log.width; s.fh = log.height }
+    for k in p.context.keys_view() {
+        let value = p.context.get(k) ?? continue
+        c.context.insert(k.clone(),value.as_str() ?? std.json.encode(value))
+    }
+    for i in 0..p.screens.len() {
+        let start = std.num.clamp(p.screens[i].t,0.0,86400.0)
+        let end = if i+1 < p.screens.len() { (std.num.clamp(p.screens[i+1].t,start,86400.0)*1000.0).to_u64() } else { c.durationMs }
+        c.screens.push(Screen { name:p.screens[i].name.clone(),t0:(start*1000.0).to_u64(),t1:end })
+    }
+}
+
+pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env} {
+    let op = args[0]
+    let input = args.get_cloned(1) ?? ""
+    let out = flag(args,"--out") ?? std.path.join(library(),"cue-${unique()}.scrawl")
+    let recover = op == "recover"
+    let dst = if recover { root.clone() } else { out.clone() }
+    let temp = std.path.join(dst,"unfinished.json")
+    if exists(std.path.join(dst,"scrawl.json")) || (!recover && exists(dst)) { return bad("Destination already exists") }
+    let doc = Capture { durationMs:0,video:"recording.mp4",target:Target {mode:"display",app:"Screen"} }
+    let src = ""
+    if op == "demo" {
+        let folder = assets()
+        doc = json_file<Capture>(std.path.join(folder,"invite.json")) ?? return bad("Sample assets missing")
+        src = std.path.join(folder,"invite.mp4")
+    } else if op == "import" {
+        src = if input.ends_with(".json") { "${input[0..input.len()-5]}.mp4" } else { input.clone() }
+        doc.target.mode = "window"
+        doc.target.app = "Imported video"
+    } else if recover {
+        if file(temp) { doc = json_file<Capture>(temp) ?? return bad("Invalid checkpoint") }
+        if !file(std.path.join(dst,doc.video)) && file(std.path.join(dst,"recording.mov")) { doc.video = "recording.mov" }
+        src = movie(dst,doc) ?? return bad("Unsafe video path or no recording")
+    } else {
+        doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("No capture at $root")
+        src = movie(root,doc) ?? return bad("Unsafe or missing movie")
+    }
+    let info = probe(src) ?? return bad("Unreadable movie. Check FFprobe and the media file")
+    doc.id = "cue-${unique()}"
+    doc.createdAtMs = stamp()
+    doc.durationMs = info.length
+    doc.target.frame.width = info.w.to_f64()
+    doc.target.frame.height = info.h.to_f64()
+    if op == "import" {
+        let sidecar = if src.len() > 4 { "${src[0..src.floor_char_boundary(src.len()-4)]}.json" } else { "" }
+        let tl = flag(args,"--timeline") ?? sidecar
+        if file(tl) || args.contains("--timeline") || input.ends_with(".json") {
+            let log = json_file<Timeline>(tl) ?? return bad("Invalid phone timeline")
+            attach_timeline(mut doc,log)
+        }
+    }
+    if !recover {
+        if !fresh(dst) { return bad("Choose a fresh output folder") }
+        doc.video = if src.ends_with(".mov") { "recording.mov" } else { "recording.mp4" }
+        if !copy_file(src,std.path.join(dst,doc.video)) { return bad("Cannot copy movie") }
+        doc.audio = ""
+        doc.destination = .None
+    }
+    if op != "demo" && doc.scenes.is_empty() { doc.scenes = scene_times(fullpath(src),info.length) }
+    if info.sound && !args.contains("--no-transcribe") {
+        if args.contains("--hex") || args.contains("--command") || args.contains("--transcribe") || std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_some() {
+            let _ = transcribe(dst,mut doc,args)
+        }
+        let audio = std.path.join(dst,"audio.wav")
+        if !exists(audio) && ff(["-i",fullpath(src),"-vn","-ac","1","-ar","16000",fullpath(audio)],"") { doc.audio = "audio.wav" }
+    }
+    if flag(args,"--note") is .Some(title) { doc.note = title.clone() }
+    materialize(dst,mut doc,args)
+}
+

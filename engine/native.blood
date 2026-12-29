@@ -1,0 +1,86 @@
+namespace cueframe
+
+pub fn apple_path() -> str needs {std.sys.Process} {
+    std.path.join(bin_dir(),"cueframe-apple")
+}
+pub fn apple_call(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs} {
+    let result = tool(apple_path(),args,"") ?? return bad("Apple service unavailable. Check permissions, selected source and device.")
+    done(result.trim())
+}
+pub fn after_capture(result:ResultData,args:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Process} {
+    if !result.error.is_empty() { return result.clone() }
+    let app = flag(args,"--after") ?? std.sys.Env.var("CUEFRAME_AFTER_CAPTURE") ?? ""
+    if !app.is_empty() {
+        if !(app.starts_with("/") || app.contains(":\\")) || !file(app) || tool(app,[fullpath(result.text)],"").is_none() {
+            return bad("Capture saved to ${result.text}. Post-capture command failed.")
+        }
+    }
+    if args.contains("--clipboard") { return clipboard(result.text) }
+    result.clone()
+}
+pub fn clipboard(root:str) -> ResultData needs {std.sys.Process,std.sys.Fs} {
+    let doc = json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Invalid manifest")
+    if !file(std.path.join(root,"contact-sheet.png")) { return bad("Missing sheet") }
+    let text = brief(Request { op:"brief",capture:doc,path:fullpath(root) })
+    if !text.error.is_empty() { return text }
+    if tool(apple_path(),["clipboard",text.text.clone(),std.path.join(root,"contact-sheet.png")],"").is_none() { return bad("Could not copy") }
+    done(root)
+}
+pub fn still_bundle(root:str) -> ResultData needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    let checkpoint = std.path.join(root,"unfinished.json")
+    let doc = json_file<Capture>(checkpoint) ?? return bad("No screenshot log")
+    let path = std.path.join(root,"still.png")
+    let img = open_image(path) ?? return bad("No screenshot")
+    doc.target.frame.width = img.w.to_f64()
+    doc.target.frame.height = img.h.to_f64()
+    doc.video=""
+    doc.id="cue-${unique()}"
+    doc.createdAtMs=stamp()
+    doc.note="${doc.target.app} screenshot"
+    doc.keyframes=build(Request {op:"build",capture:doc.clone()}).keyframes.clone()
+    if !fresh(std.path.join(root,"frames")) { return bad("Frame folder exists") }
+    let page = canvas(1)
+    if !tile(mut page,img,0,1,1) || !png(page,std.path.join(root,"contact-sheet.png")) { return bad("Cannot encode image") }
+    std.sys.Fs.rename(path,std.path.join(root,"frames/frame-01.png")) ?? return bad("Cannot store screenshot")
+    if !manifest(root,doc) { return bad("Cannot save screenshot") }
+    std.sys.Fs.remove(checkpoint) ?? return bad("Cannot finalize capture")
+    done(root)
+}
+pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Clock,std.sys.Fs,std.sys.Env,std.sys.Stdio,http.Client} {
+    let ms = parse_time(flag(args,"--duration") ?? "5") ?? 0
+    if ms<500 || ms>7200000 { return bad("Use --duration between 0.5 and 7200 seconds") }
+    let root = flag(args,"--out") ?? std.path.join(library(),"cue-${unique()}.scrawl")
+    if std.os.target_os()!=1 {
+        let params:Vec<str> = ["record",root, "--source",if std.os.target_os()==2 { "desktop" } else { "x11" },"--duration","${ms/1000}"]
+        if args[0]=="screenshot" { return bad("This mode requires macOS") }
+        return after_capture(record_command(params),args)
+    }
+    if !fresh(root) { return bad("Choose a new bundle destination") }
+    let input:Vec<str> = [args[0].clone(),fullpath(root),"--ms","$ms"]
+    for name in ["--area","--silent","--iphone","--labels","--recent","--duck"] { if args.contains(name) { input.push(name.clone()) } }
+    for name in ["--window","--mic","--stop-file","--display","--device","--control"] {
+        if args.contains(name) {
+            input.push(name.clone())
+            let value = flag(args,name) ?? ""
+            input.push(if value.starts_with("--") || value.is_empty() { "pick" } else { value.clone() })
+        }
+    }
+    let cmd = std.sys.command(apple_path())
+    cmd.args=input
+    cmd.stderr=.Inherit
+    let output = std.sys.Process.run_status(cmd) ?? return bad("Cannot launch native Blood capture helper")
+    if output.status!=(.Code { code:0 }) {
+        if output.status==(.Code { code:11 }) {
+            let dir = std.path.join(library(),".Trash")
+            std.sys.Fs.make_dir_all(dir) ?? return bad("Cancelled")
+            std.sys.Fs.rename(root,std.path.join(dir,"cancelled-${unique()}")) ?? return bad("Cancelled")
+            return bad("Recording cancelled")
+        }
+        return bad("Capture failed. Check recording authorization or source")
+    }
+    if args[0]=="screenshot" { return after_capture(still_bundle(root),args) }
+    let options:Vec<str> = ["recover",root.clone()]
+    for a in args { options.push(a.clone()) }
+    after_capture(create_bundle(root,options),args)
+}
+

@@ -1,0 +1,95 @@
+namespace apple
+
+// These signatures deliberately distinguish integer, floating point, structure
+// and block arguments. Darwin arm64 passes them in different registers.
+extern service Cocoa {
+    fn class_id(name:std.ffi.CStr) -> u64 = "objc_getClass"
+    fn sel(name:std.ffi.CStr) -> u64 = "sel_registerName"
+    fn msg(id:u64,selector:u64) -> u64 = "objc_msgSend"
+    fn arg(id:u64,selector:u64,a:u64) -> u64 = "objc_msgSend"
+    fn pair(id:u64,selector:u64,a:u64,b:u64) -> u64 = "objc_msgSend"
+    fn three(id:u64,selector:u64,a:u64,b:u64,c:u64) -> u64 = "objc_msgSend"
+    fn four(id:u64,selector:u64,a:u64,b:u64,c:u64,d:u64) -> u64 = "objc_msgSend"
+    fn text(id:u64,selector:u64,value:std.ffi.CStr) -> u64 = "objc_msgSend"
+    fn utf8(id:u64,selector:u64) -> std.ffi.CStr = "objc_msgSend"
+    fn real(id:u64,selector:u64,value:f64) -> u64 = "objc_msgSend"
+    fn double(id:u64,selector:u64) -> f64 = "objc_msgSend"
+    fn frame(id:u64,selector:u64) -> objc.CgRect = "objc_msgSend"
+    fn bounds(id:u64,selector:u64,move r:objc.CgRect) -> u64 = "objc_msgSend"
+    fn position(id:u64,selector:u64,move r:objc.CgRect,display:bool) = "objc_msgSend"
+    fn window(id:u64,selector:u64,move r:objc.CgRect,style:u64,backing:u64,waiting:bool) -> u64 = "objc_msgSend"
+    fn display() -> u32 = "CGMainDisplayID"
+    fn allowed() -> bool = "CGPreflightScreenCaptureAccess"
+    fn request_access() -> bool = "CGRequestScreenCaptureAccess"
+    fn pointer(src:u64) -> u64 = "CGEventCreate"
+    fn location(event:u64) -> objc.CgPoint = "CGEventGetLocation"
+    fn flags(state:i32) -> u64 = "CGEventSourceFlagsState"
+    fn key(state:i32,key:u16) -> bool = "CGEventSourceKeyState"
+    fn down(state:i32,button:u32) -> bool = "CGEventSourceButtonState"
+    fn release(ptr:u64) = "CFRelease"
+}
+pub fn cls(name:std.ffi.CStr) -> u64 needs {Cocoa} { Cocoa.class_id(name) }
+pub fn sel(name:std.ffi.CStr) -> u64 needs {Cocoa} { Cocoa.sel(name) }
+pub fn msg(id:u64,name:std.ffi.CStr) -> u64 needs {Cocoa} { Cocoa.msg(id,sel(name)) }
+pub fn arg(id:u64,name:std.ffi.CStr,value:u64) -> u64 needs {Cocoa} { Cocoa.arg(id,sel(name),value) }
+pub fn set(id:u64,name:std.ffi.CStr,value:u64) needs {Cocoa} { let _ = arg(id,name,value) }
+pub fn ns(s:str) -> u64 needs {Cocoa} {
+    provide {std.mem.Arena} {
+        Cocoa.text(cls(c"NSString"),sel(c"stringWithUTF8String:"),std.ffi.CStr.from_str(s) ?? return 0)
+    }
+}
+pub fn string(id:u64) -> str needs {Cocoa} {
+    if id==0 { return "" }
+    Cocoa.utf8(id,sel(c"UTF8String")).to_str() ?? ""
+}
+pub fn at(list:u64,i:u64) -> u64 needs {Cocoa} { arg(list,c"objectAtIndex:",i) }
+pub fn path_url(s:str) -> u64 needs {Cocoa} { arg(cls(c"NSURL"),c"fileURLWithPath:",ns(s)) }
+pub fn pause(ms:f64) needs {Cocoa} {
+    let date = Cocoa.real(cls(c"NSDate"),sel(c"dateWithTimeIntervalSinceNow:"),ms/1000.0)
+    set(msg(cls(c"NSRunLoop"),c"currentRunLoop"),c"runUntilDate:",date)
+}
+pub fn pointer() -> objc.CgPoint needs {Cocoa} {
+    let event = Cocoa.pointer(0)
+    if event==0 { return objc.CgPoint.zero() }
+    defer Cocoa.release(event)
+    Cocoa.location(event)
+}
+
+priv fn fixture(path:str) -> u8 needs {Cocoa,std.sys.Clock,std.sys.Fs} {
+    let app = msg(cls(c"NSApplication"),c"sharedApplication")
+    set(app,c"setActivationPolicy:",1)
+    let _ = msg(app,c"finishLaunching")
+    let rect = objc.CgRect.new(100.0,100.0,640.0,480.0)
+    let panel = Cocoa.window(msg(cls(c"NSWindow"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),rect,1,2,false)
+    set(panel,c"setTitle:",ns("Cueframe · isolated test window"))
+    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"systemIndigoColor"))
+    let _ = msg(panel,c"orderFrontRegardless")
+    pause(180.0)
+    let id = msg(panel,c"windowNumber")
+    if id==0 { return 2 }
+    std.sys.Fs.write_atomic(path,"$id") ?? return 3
+    for i in 0..48 {
+        let c = if i%2==0 { c"systemIndigoColor" } else { c"systemTealColor" }
+        set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c))
+        pause(650.0)
+    }
+    0
+}
+pub fn main() -> u8 {
+    provide {std.sys.Host,Cocoa,Bridge,objc.BlockSys} {
+        provide {objc.DarwinBlockRuntime} {
+            let pool = msg(cls(c"NSAutoreleasePool"),c"new")
+            defer { let _ = msg(pool,c"drain") }
+            let args = std.os.args()
+            let op = args.get_cloned(0) ?? "doctor"
+            if op=="fixture" { return fixture(args.get_cloned(1) ?? "") }
+            if op=="doctor" { std.sys.Stdio.write_out("${Cocoa.allowed()}\n") ?? return 1;return 0 }
+            let app = msg(cls(c"NSApplication"),c"sharedApplication")
+            set(app,c"setActivationPolicy:",1)
+            let _ = msg(app,c"finishLaunching")
+            if !Cocoa.allowed() && !Cocoa.request_access() { std.sys.Stdio.eprintln("Grant Screen Recording to Cueframe in System Settings");return 1 }
+            capture(args)
+        }
+    }
+}
+

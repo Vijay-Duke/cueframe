@@ -1,0 +1,93 @@
+namespace apple
+
+priv fn stroke_end(mut log:Log,mut line:Stroke,t:u64) {
+    if line.pts.len()>=6 {
+        line.t1=t
+        log.strokes.push(line.clone())
+    }
+    line.pts.clear()
+}
+pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str) -> bool needs {Cocoa,std.sys.Clock,std.sys.Fs} {
+    let limit = std.num.parse_u64(flag(args,"--ms")) ?? 5000
+    let start = std.sys.Clock.now()
+    let line = Stroke {fw:rect.size.width.to_u64(),fh:rect.size.height.to_u64()}
+    let last:u64 = 0
+    let sample:u64 = 0
+    let pin:u64 = 0
+    let mouse_down=false
+    let undo=false
+    let previous=false
+    let mark=false
+    let down = Event {t:0,kind:"click",x:0.0,y:0.0}
+    let stop = flag(args,"--stop-file")
+    loop {
+        let now = (std.sys.Clock.now()-start)/1000000
+        log.durationMs=now
+        if Cocoa.key(0,53) { return false }
+        let flags = Cocoa.flags(0)
+        let shift = flags & 131072 != 0
+        let option = flags & 524288 != 0
+        let hot = option && shift && Cocoa.key(0,1)
+        if now>=limit || (hot && !previous && now>400) || (!stop.is_empty() && (std.sys.Fs.exists(stop) ?? false)) { break }
+        previous=hot
+        let command = flags & 1048576 != 0
+        let z = command && Cocoa.key(0,6)
+        if z && !undo {
+            if !line.pts.is_empty() { line.pts.clear() }
+            else if !log.strokes.is_empty() { let _ = log.strokes.pop() ?? Stroke {} }
+        }
+        undo=z
+        let m = option && shift && Cocoa.key(0,46)
+        if m && !mark { log.flags.push(now) }
+        mark=m
+        let p = pointer()
+        let x = (p.x-rect.origin.x)/rect.size.width
+        let y = (p.y-rect.origin.y)/rect.size.height
+        if x>=0.0 && x<=1.0 && y>=0.0 && y<=1.0 {
+            if now>=sample {
+                log.cursor.push([now.to_f64(),x,y])
+                sample=now+100
+            }
+            let held = Cocoa.down(0,0) || Cocoa.down(0,1)
+            if held && !mouse_down { down=Event {kind:"click",t:now,x:x,y:y} }
+            if mouse_down && !held {
+                if shift {
+                    pin+=1
+                    log.strokes.push(Stroke {t0:down.t,t1:now,fw:line.fw,fh:line.fh,pin:pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
+                    line.pts.clear()
+                } else {
+                    if (x-down.x).abs()+(y-down.y).abs()>0.015 {
+                        down.kind="drag"
+                        down.x0=down.x
+                        down.y0=down.y
+                        down.x1=x
+                        down.y1=y
+                        down.t1=now
+                    }
+                    log.events.push(down.clone())
+                }
+            }
+            mouse_down=held
+            if shift && !hot && !m {
+                let a = (x*10000.0).to_i64()
+                let b = (y*10000.0).to_i64()
+                let n = line.pts.len()
+                if n==0 { line.t0=now }
+                if n==0 || (line.pts[n-3]-a).abs()+(line.pts[n-2]-b).abs()>12 {
+                    if option && n>=6 { line.pts=line.pts.slice(0,3) }
+                    line.pts.push(a)
+                    line.pts.push(b)
+                    line.pts.push((now-line.t0).to_i64())
+                }
+            } else { stroke_end(mut log,mut line,now) }
+        } else { mouse_down=false;stroke_end(mut log,mut line,now) }
+        if now-last>=2000 {
+            last=now
+            std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return false
+        }
+        pause(12.0)
+    }
+    stroke_end(mut log,mut line,log.durationMs)
+    true
+}
+

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
-APP = HERE / "build/cueframe"
+APP = Path(os.environ.get("CUEFRAME_BIN", HERE / "build/cueframe"))
 SC = Path(os.environ.get("SCRAWL_BIN", "/Applications/Scrawl.app/Contents/MacOS/scrawl"))
 
 
@@ -46,7 +46,7 @@ def png(path):
 class Integration(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg"), "requires FFmpeg")
     def test_timed_recorder(self):
-        core = HERE / 'build/cueframe-core'
+        core = APP
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "space in path.scrawl"
             run(core, "record", folder, "--duration", "1", "--source", "test", ok=False)
@@ -203,7 +203,7 @@ class Integration(unittest.TestCase):
                 server.shutdown()
 
     def test_portable_cli(self):
-        tool = HERE/"build/cueframe-core"
+        tool = APP
         self.assertIn("OK",run(tool,"verify",self.root))
         self.assertIn("#4",run(tool,"search",self.root,"twice"))
         self.assertIn("data:image/png",run(tool,"report",self.root,"--select","2"))

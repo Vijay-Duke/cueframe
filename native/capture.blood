@@ -1,0 +1,183 @@
+namespace apple
+
+@derive(std.Json)
+pub struct Stroke {
+    pts:Vec<i64> = []
+    t0:u64 = 0
+    t1:u64 = 0
+    pin:u64 = 0
+    fw:u64 = 0
+    fh:u64 = 0
+    on:str = ""
+}
+@derive(std.Json)
+pub struct Event {
+    t:u64
+    kind:str
+    x:f64
+    y:f64
+    t1:u64 = 0
+    x0:f64 = 0.0
+    y0:f64 = 0.0
+    x1:f64 = 0.0
+    y1:f64 = 0.0
+    label:str = ""
+}
+@derive(std.Json)
+pub struct Target {
+    mode:str = "display"
+    app:str = "Screen"
+    displayId:u64 = 0
+}
+@derive(std.Json)
+pub struct Log {
+    video:str = "recording.mp4"
+    durationMs:u64 = 0
+    target:Target = Target {}
+    strokes:Vec<Stroke> = []
+    cursor:Vec<Vec<f64>> = []
+    events:Vec<Event> = []
+    flags:Vec<u64> = []
+}
+pub fn flag(args:Vec<str>,name:str) -> str {
+    for i in 0..args.len() { if args[i]==name { return args.get_cloned(i+1) ?? "" } }
+    ""
+}
+priv fn select_window(list:u64) -> u64 needs {Cocoa} {
+    let app = msg(cls(c"NSApplication"),c"sharedApplication")
+    set(app,c"activateIgnoringOtherApps:",1)
+    let alert = msg(cls(c"NSAlert"),c"new")
+    set(alert,c"setMessageText:",ns("Record a window"))
+    let picker = Cocoa.bounds(msg(cls(c"NSPopUpButton"),c"alloc"),sel(c"initWithFrame:"),objc.CgRect.new(0.0,0.0,440.0,30.0))
+    let ids:Vec<u64> = []
+    for i in 0..msg(list,c"count") {
+        let win = at(list,i)
+        let r = Cocoa.frame(win,sel(c"frame"))
+        if r.size.width<50.0 || r.size.height<50.0 || msg(win,c"windowLayer")!=0 { continue }
+        let app_name = string(msg(msg(win,c"owningApplication"),c"applicationName"))
+        let title = string(msg(win,c"title"))
+        let id = msg(win,c"windowID")
+        set(picker,c"addItemWithTitle:",ns("$app_name  ·  $title  ($id)"))
+        ids.push(id)
+    }
+    set(alert,c"setAccessoryView:",picker)
+    set(alert,c"addButtonWithTitle:",ns("Capture"))
+    set(alert,c"addButtonWithTitle:",ns("Cancel"))
+    if msg(alert,c"runModal")!=1000 { return 0 }
+    ids.get(msg(picker,c"indexOfSelectedItem")) ?? 0
+}
+priv fn intersect(p:objc.CgPoint,r:objc.CgRect) -> bool {
+    p.x>=r.origin.x && p.y>=r.origin.y && p.x<r.origin.x+r.size.width && p.y<r.origin.y+r.size.height
+}
+priv fn pick_area(rect:objc.CgRect) -> objc.CgRect needs {Cocoa} {
+    let panel = Cocoa.window(msg(cls(c"NSPanel"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),flip(rect),128,2,false)
+    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
+    set(panel,c"setLevel:",1001)
+    let _ = Cocoa.real(panel,sel(c"setAlphaValue:"),0.40)
+    let _ = msg(panel,c"orderFrontRegardless")
+    defer set(panel,c"orderOut:",0)
+    let p = pointer()
+    let drawing = false
+    loop {
+        if Cocoa.key(0,53) { return objc.CgRect.zero() }
+        let q = pointer()
+        if Cocoa.down(0,0) && !drawing { p=q;drawing=true }
+        if drawing {
+            let box = objc.CgRect.new(std.num.min(p.x,q.x),std.num.min(p.y,q.y),(p.x-q.x).abs(),(p.y-q.y).abs())
+            if !Cocoa.down(0,0) {
+                if intersect(p,rect) && intersect(q,rect) && box.size.width>20.0 && box.size.height>20.0 { return box }
+                return objc.CgRect.zero()
+            }
+            if box.size.width>4.0 && box.size.height>4.0 { Cocoa.position(panel,sel(c"setFrame:display:"),flip(box),true) }
+        }
+        pause(12.0)
+    }
+}
+pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
+    let primary = at(msg(cls(c"NSScreen"),c"screens"),0)
+    let main = Cocoa.frame(primary,sel(c"frame"))
+    objc.CgRect.new(r.origin.x,main.size.height-r.origin.y-r.size.height,r.size.width,r.size.height)
+}
+
+pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+    let share = content()
+    if share==0 { return 2 }
+    let config = msg(cls(c"SCStreamConfiguration"),c"new")
+    let filter = msg(cls(c"SCContentFilter"),c"alloc")
+    let root = args[1]
+    let log = Log {}
+    let rect = objc.CgRect.zero()
+    let win = args.contains("--window")
+    if win {
+        let windows = msg(share,c"windows")
+        let target = if flag(args,"--window").is_empty() || flag(args,"--window")=="pick" { select_window(windows) } else { std.num.parse_u64(flag(args,"--window")) ?? 0 }
+        if target==0 { return 3 }
+        for i in 0..msg(windows,c"count") {
+            let w = at(windows,i)
+            if msg(w,c"windowID")!=target { continue }
+            rect=Cocoa.frame(w,sel(c"frame"))
+            log.target.app=string(msg(msg(w,c"owningApplication"),c"applicationName"))
+            log.target.mode="window"
+            filter=arg(filter,c"initWithDesktopIndependentWindow:",w)
+            set(config,c"setIgnoreShadowsSingleWindow:",1)
+            break
+        }
+    } else {
+        let displays = msg(share,c"displays")
+        let mouse = pointer()
+        let display = std.num.parse_u64(flag(args,"--display")) ?? 0
+        for i in 0..msg(displays,c"count") {
+            let screen = at(displays,i)
+            let frame = Cocoa.frame(screen,sel(c"frame"))
+            if (display==0 && !intersect(mouse,frame)) || (display>0 && display!=i+1) { continue }
+            rect=frame
+            log.target.displayId=msg(screen,c"displayID")
+            let apps = msg(share,c"applications")
+            let exclude = msg(cls(c"NSMutableArray"),c"new")
+            for j in 0..msg(apps,c"count") {
+                let app = at(apps,j)
+                let name = string(msg(app,c"applicationName"))
+                if msg(app,c"processID")==std.sys.Process.pid().to_u64() || name=="Cueframe" { set(exclude,c"addObject:",app) }
+            }
+            filter=Cocoa.three(filter,sel(c"initWithDisplay:excludingApplications:exceptingWindows:"),screen,exclude,msg(cls(c"NSArray"),c"array"))
+            if args.contains("--area") {
+                rect=pick_area(frame)
+                log.target.mode="region"
+                let src = objc.CgRect.new(rect.origin.x-frame.origin.x,rect.origin.y-frame.origin.y,rect.size.width,rect.size.height)
+                let _ = Cocoa.bounds(config,sel(c"setSourceRect:"),src)
+            }
+            break
+        }
+    }
+    if rect.size.width<2.0 || rect.size.height<2.0 || filter==0 { return 4 }
+    let scale = std.num.min(2.0,3840.0/std.num.max(rect.size.width,rect.size.height))
+    set(config,c"setWidth:",(rect.size.width*scale).to_u64()/2*2)
+    set(config,c"setHeight:",(rect.size.height*scale).to_u64()/2*2)
+    let photo = args[0]=="screenshot"
+    set(config,c"setShowsCursor:",if photo {0} else {1})
+    let checkpoint = std.path.join(root,"unfinished.json")
+    if photo {
+        log.durationMs=1
+        std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 5
+        return if take_still(filter,config,std.path.join(root,"still.png")) { 0 } else { 6 }
+    }
+    if !args.contains("--silent") {
+        set(config,c"setCaptureMicrophone:",1)
+        if args.contains("--mic") { set(config,c"setMicrophoneCaptureDeviceID:",ns(flag(args,"--mic"))) }
+    }
+    let settings = msg(cls(c"SCRecordingOutputConfiguration"),c"new")
+    set(settings,c"setOutputURL:",path_url(std.path.join(root,"recording.mp4")))
+    let delegate = msg(cls(c"NSObject"),c"new")
+    let output = Cocoa.pair(msg(cls(c"SCRecordingOutput"),c"alloc"),sel(c"initWithConfiguration:delegate:"),settings,delegate)
+    let stream = Cocoa.three(msg(cls(c"SCStream"),c"alloc"),sel(c"initWithFilter:configuration:delegate:"),filter,config,0)
+    if Cocoa.pair(stream,sel(c"addRecordingOutput:error:"),output,0)&1==0 { return 7 }
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 8
+    if !control(stream,true) { return 9 }
+    let success = monitor(mut log,rect,args,checkpoint)
+    if !control(stream,false) { return 10 }
+    pause(200.0)
+    if !success { return 11 }
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 12
+    0
+}
+
