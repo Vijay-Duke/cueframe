@@ -46,7 +46,17 @@ pub fn scratch() -> str needs {std.sys.Clock,std.sys.Process,std.sys.Fs,std.sys.
     if fresh(path) { path } else { "" }
 }
 pub fn discard(path:str) needs {std.sys.Fs} { std.sys.Fs.remove_tree(path) ?? return }
-pub fn bin_dir() -> str needs {std.sys.Process} { std.path.parent(std.sys.Process.self_path() ?? ".") ?? "." }
+priv fn binary_parent(executable:str,windows:bool) -> str {
+    let path=if windows {executable.replace("\\","/")} else {executable.clone()}
+    std.path.parent(path) ?? "."
+}
+pub fn bin_dir() -> str needs {std.sys.Process} {
+    binary_parent(std.sys.Process.self_path() ?? ".",std.os.target_os()==2)
+}
+test "preserve the Windows install folder when resolving sibling executables" {
+    assert binary_parent("D:\\Apps\\Cueframe\\cueframe.exe",true)=="D:/Apps/Cueframe"
+    assert binary_parent("/Applications/Cueframe.app/cueframe",false)=="/Applications/Cueframe.app"
+}
 pub fn home() -> str needs {std.sys.Env} {
     std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "."
 }

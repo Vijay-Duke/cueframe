@@ -102,7 +102,10 @@ pub fn materialize(root:str,mut c:Capture,args:Vec<str>) -> ResultData needs {st
     defer discard(staging)
     let margin = std.num.parse_f64(flag(args,"--margin") ?? "0.16") ?? return bad("Invalid margin")
     if !(margin >= 0.0 && margin <= 0.5) { return bad("Margin must be between 0 and 0.5") }
-    let plan = build(Request { op:"build",capture:c.clone(),full:args.contains("--full"),margin:margin })
+    let request=Request { op:"build",capture:c.clone(),full:args.contains("--full"),margin:margin }
+    let plan = build(request)
+    let ignored=duplicate_cues(src,c,plan.keyframes,staging)
+    if !ignored.is_empty() {plan=build_filtered(request,ignored)}
     c.marks = plan.marks.clone()
     c.keyframes = plan.keyframes.clone()
     let display = c.target.mode == "display"
@@ -239,3 +242,50 @@ pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,st
     materialize(dst,mut doc,args)
 }
 
+
+// Use a tiny RGB grid to detect unchanged screens at spoken cues. Marks,
+// clicks and flags remain available even if the pixels are identical.
+priv fn signature(img:image.Image) -> Vec<u8> {
+    let pixels:Vec<u8> = []
+    for y in 0..24 {
+        for x in 0..40 {
+            let offset=(((2*y+1)*img.h.to_u64()/48)*img.w.to_u64()+(2*x+1)*img.w.to_u64()/80)*4
+            for i in 0..3 {pixels.push(img.pixels[offset+i])}
+        }
+    }
+    pixels
+}
+priv fn similar(a:Vec<u8>,b:Vec<u8>) -> bool {
+    if a.len()!=b.len() || a.is_empty() {return false}
+    let changed:u64=0
+    for i in 0..a.len() {if (a[i].to_i64()-b[i].to_i64()).abs()>18 {changed+=1}}
+    changed*100<a.len()
+}
+priv fn duplicate_cues(src:str,c:Capture,frames:Vec<Frame>,temp:str) -> Vec<u64> needs {std.sys.Fs,std.sys.Process} {
+    let present=false
+    for f in frames {if f.reason=="speech" {present=true}}
+    if !present {return []}
+    let seen:Vec<Vec<u8>> = []
+    let result:Vec<u64> = []
+    for speech in [false,true] {
+        for f in frames {
+            if (f.reason=="speech")!=speech {continue}
+            let img=frame_at(src,c,f.t,std.path.join(temp,"cue-${f.index}.png")) ?? continue
+            let grid=signature(img)
+            let duplicate=false
+            if speech {
+                for previous in seen {if similar(previous,grid) {duplicate=true;break}}
+            }
+            if duplicate {result.push(f.t)} else {seen.push(grid)}
+        }
+    }
+    result
+}
+test "tiny compression differences do not count as a new scene" {
+    let a=blank(80,48)
+    let before=signature(a)
+    fill_box(mut a,0,0,80,48,0x030707)
+    assert similar(before,signature(a))
+    fill_box(mut a,10,12,40,8,0xffffff)
+    assert !similar(before,signature(a))
+}

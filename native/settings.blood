@@ -90,7 +90,6 @@ pub fn access_card(op:str,check:bool) -> u8 needs {Cocoa,Services,std.sys.Stdio}
         let path=Cocoa.bounds(msg(cls(c"NSPathControl"),c"alloc"),sel(c"initWithFrame:"),objc.CgRect.new(0.0,0.0,375.0,38.0))
         set(path,c"setURL:",location)
         set(path,c"setEditable:",0)
-        set(path,c"setSelectable:",1)
         let _=Cocoa.pair(path,sel(c"setDraggingSourceOperationMask:forLocal:"),1,0)
         set(alert,c"setAccessoryView:",path)
         set(panel,c"setRepresentedURL:",location)
