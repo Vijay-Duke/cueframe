@@ -1,0 +1,103 @@
+namespace apple
+
+@repr(C)
+@derive(Copy)
+pub struct Resolution {width:i32,height:i32}
+
+extern service Phone {
+    fn size(description:u64) -> Resolution = "CMVideoFormatDescriptionGetDimensions"
+    fn media(description:u64) -> u32 = "CMFormatDescriptionGetMediaType"
+    @objc_block("repeatable") fn ready(f:(u64,u64,u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64,u64,u64) -> ()>
+    @objc_block("repeatable") fn saved(f:(u64,u64,u64,u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64,u64,u64,u64) -> ()>
+    fn begin(block:objc.ObjcBlock<fn(u64,u64,u64,u64) -> ()>) -> u64 = "imp_implementationWithBlock"
+    fn end(block:objc.ObjcBlock<fn(u64,u64,u64,u64,u64) -> ()>) -> u64 = "imp_implementationWithBlock"
+    fn complete(id:u64,sel:u64,a:u64,b:u64,c:u64,d:u64) = "objc_msgSend"
+}
+
+pub fn phone_delegate(start:u64,end:u64,errors:u64) -> u64 needs {Phone,Bridge,Tray,Cocoa,objc.BlockRuntime} {
+    let cls_id=Tray.new_class(cls(c"NSObject"),c"CueframePhoneWriter",0)
+    if cls_id==0 {return 0}
+    let ready=Phone.ready { _self,_out,_url,_connections =>
+        let _=Bridge.signal(start)
+    }
+    defer objc.block_release(move ready)
+    let complete=Phone.saved { _self,_out,_url,_connections,error =>
+        if error!=0 {set(errors,c"addObject:",error)}
+        let _=Bridge.signal(end)
+    }
+    defer objc.block_release(move complete)
+    if !Tray.add(cls_id,sel(c"captureOutput:didStartRecordingToOutputFileAtURL:fromConnections:"),Phone.begin(ready),c"v@:@@@") ||
+       !Tray.add(cls_id,sel(c"captureOutput:didFinishRecordingToOutputFileAtURL:fromConnections:error:"),Phone.end(complete),c"v@:@@@@") {return 0}
+    Tray.register_class(cls_id)
+    msg(cls_id,c"new")
+}
+
+// Do not admit a second audio source. Only connections owned by the selected
+// Mac microphone may contribute sound.
+priv fn isolate(output:u64,mic:u64) -> bool needs {Cocoa,Phone} {
+    let connections=msg(output,c"connections")
+    let picture=false
+    let narration=false
+    for i in 0..msg(connections,c"count") {
+        let link=at(connections,i)
+        let inputs=msg(link,c"inputPorts")
+        let sound=msg(msg(link,c"audioChannels"),c"count")>0
+        let video=false
+        let local=mic!=0 && msg(inputs,c"count")>0
+        for j in 0..msg(inputs,c"count") {
+            let port=at(inputs,j)
+            let format=msg(port,c"formatDescription")
+            let kind=if format==0 {0u32} else {Phone.media(format)}
+            let type_name=string(msg(port,c"mediaType"))
+            if kind==0x76696465 || type_name=="vide" {video=true}
+            if kind==0x736f756e || type_name=="soun" {sound=true}
+            if msg(port,c"input")!=mic {local=false}
+        }
+        if video && !sound {picture=true}
+        else if local && sound {narration=true}
+        else {set(link,c"setEnabled:",0)}
+    }
+    picture && (mic==0 || narration)
+}
+
+pub fn raw_phone(session:u64,rect:objc.CgRect,args:Vec<str>,mut log:Log,checkpoint:str) -> u8 needs {Phone,Cocoa,Permissions,Bridge,Tray,System,objc.BlockRuntime,std.sys.Fs,std.sys.Clock,std.sys.Stdio} {
+    let mic:u64=0
+    if !args.contains("--silent") {
+        if !input_access() {return 6}
+        let device=arg(cls(c"AVCaptureDevice"),c"defaultDeviceWithMediaType:",ns("soun"))
+        if args.contains("--mic") {
+            let requested=arg(cls(c"AVCaptureDevice"),c"deviceWithUniqueID:",ns(flag(args,"--mic")))
+            if requested!=0 && arg(requested,c"hasMediaType:",ns("soun"))&1==1 {device=requested}
+            else {std.sys.Stdio.eprintln("Input unavailable. Using the default microphone.")}
+        }
+        if device==0 {return 6}
+        mic=Cocoa.pair(cls(c"AVCaptureDeviceInput"),sel(c"deviceInputWithDevice:error:"),device,0)
+        if mic==0 || arg(session,c"canAddInput:",mic)&1==0 {return 6}
+    }
+    let output=msg(cls(c"AVCaptureMovieFileOutput"),c"new")
+    let _=msg(session,c"beginConfiguration")
+    if mic!=0 {set(session,c"addInput:",mic)}
+    if arg(session,c"canAddOutput:",output)&1==0 {let _=msg(session,c"commitConfiguration");return 7}
+    set(session,c"addOutput:",output)
+    let safe=isolate(output,mic)
+    let _=msg(session,c"commitConfiguration")
+    if !safe {std.sys.Stdio.eprintln("Cannot isolate iPhone video. Use --mirror-preview to record the preview.");return 7}
+    let start=Bridge.semaphore(0)
+    let end=Bridge.semaphore(0)
+    let errors=msg(cls(c"NSMutableArray"),c"new")
+    let delegate=phone_delegate(start,end,errors)
+    if delegate==0 {return 7}
+    log.video="recording.mov"
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 8
+    let path=std.path.join(args[1],log.video)
+    let _=Cocoa.pair(output,sel(c"startRecordingToOutputFileURL:recordingDelegate:"),path_url(path),delegate)
+    if !await_result(start) {let _=msg(output,c"stopRecording");return 9}
+    let keep=monitor(mut log,rect,args,checkpoint,1.0)
+    let _=msg(output,c"stopRecording")
+    let finished=await_result(end)
+    if !keep {return 11}
+    if !finished || msg(errors,c"count")>0 || !(std.sys.Fs.exists(path) ?? false) {return 10}
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 12
+    0
+}
+

@@ -2,8 +2,8 @@ Package {
     name: "apple"
     entry: "apple.main"
     ffi: Ffi {
-        symbols: ["class_addMethod","objc_allocateClassPair","objc_registerClassPair","imp_implementationWithBlock","_Block_copy", "_Block_release", "dispatch_*", "objc_getClass", "sel_registerName", "objc_msgSend", "CG*", "CF*", "AX*", "NS*", "kCF*", "kCG*", "CV*", "VT*", "CMIO*","Audio*", "RegisterEventHotKey", "UnregisterEventHotKey", "ReceiveNextEvent", "GetEventParameter", "ReleaseEvent", "GetApplicationEventTarget"]
-        macos: Link { frameworks: ["AppKit","ServiceManagement","CoreGraphics","Foundation","ApplicationServices","CoreFoundation","AVFoundation","CoreAudio","CoreMediaIO","QuartzCore","Carbon","Speech","ScreenCaptureKit"], libs:["objc"] }
+        symbols: ["class_addMethod","objc_allocateClassPair","objc_registerClassPair","imp_implementationWithBlock","_Block_copy", "_Block_release", "dispatch_*", "objc_getClass", "sel_registerName", "objc_msgSend", "CG*", "CF*", "AX*", "NS*", "kCF*", "kCG*", "CV*", "VT*", "CMIO*","CMFormat*","CMVideo*","Audio*", "RegisterEventHotKey", "UnregisterEventHotKey", "ReceiveNextEvent", "GetEventParameter", "ReleaseEvent", "GetApplicationEventTarget"]
+        macos: Link { frameworks: ["AppKit","ServiceManagement","CoreGraphics","Foundation","ApplicationServices","CoreFoundation","AVFoundation","CoreAudio","CoreMediaIO","CoreMedia","QuartzCore","Carbon","Speech","ScreenCaptureKit"], libs:["objc"] }
     }
     deps: [Dep { name: "objc", source: .Blood, allow_ffi: true }]
 }

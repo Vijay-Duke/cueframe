@@ -65,14 +65,17 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
         let cmd=std.sys.command(sibling("cueframe-win"))
         cmd.args=[fullpath(dir),"${ms/1000}",flag(args,"--stop-file") ?? "",device,mode]
         if args[0]=="screenshot" {cmd.args.push("--still")}
-        let output=std.sys.Process.run_status(cmd) ?? return bad("Cannot start the Windows capture helper")
-        if output.status==(.Code {code:11}) {
+        let child=try {std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true})?} catch {
+            e => return bad("Cannot start the Windows capture helper at ${cmd.program} (${e.path})"),
+        }
+        let status=std.sys.IoChild.wait(move child) ?? return bad("Cannot wait for Win32 capture")
+        if status==(.Code {code:11}) {
             let trash=std.path.join(library(),".Trash")
             std.sys.Fs.make_dir_all(trash) ?? return bad("Cancelled")
             std.sys.Fs.rename(dir,std.path.join(trash,"cancelled-${unique()}")) ?? return bad("Cancelled")
             return bad("Cancelled")
         }
-        if output.status!=(.Code {code:0}) {return bad("Cannot capture the desktop. Check FFmpeg and input device.")}
+        if status!=(.Code {code:0}) {return bad("Cannot capture the desktop. Check FFmpeg and input device.")}
         if args[0]=="screenshot" {return after_capture(still_bundle(dir),args)}
         let options:Vec<str> = ["recover",dir.clone()]
         for a in args {options.push(a.clone())}
@@ -88,7 +91,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     if targets>1 {return bad("Choose a single recording target")}
     if !fresh(root) { return bad("Choose a new bundle destination") }
     let input:Vec<str> = [args[0].clone(),fullpath(root),"--ms","$ms"]
-    for name in ["--area","--silent","--iphone","--labels","--recent","--duck","--switch"] { if args.contains(name) { input.push(name.clone()) } }
+    for name in ["--area","--silent","--iphone","--labels","--mirror-preview","--recent","--duck","--switch"] { if args.contains(name) { input.push(name.clone()) } }
     for name in ["--window","--mic","--stop-file","--display","--device","--control"] {
         if args.contains(name) {
             input.push(name.clone())

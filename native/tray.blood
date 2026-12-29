@@ -28,7 +28,7 @@ priv fn url_op(url:str) -> str {
         _ => "",
     }
 }
-pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Bridge,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let base=std.path.join(std.sys.temp_dir(),"cue-panel-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
     std.sys.Fs.create_dir_mode(base,448) ?? return 2
     defer std.sys.Fs.remove_tree(base) ?? ()
@@ -80,6 +80,12 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Cocoa,Bridge,Tray,Services,objc.Blo
         if completion==0 {return 5}
         set(completion,c"recordingOutputDidFinishRecording:",0)
         if !await_result(sem) {return 5}
+        let started=Bridge.semaphore(0)
+        let writer=phone_delegate(started,sem,errors)
+        if writer==0 {return 5}
+        let _=Cocoa.three(writer,sel(c"captureOutput:didStartRecordingToOutputFileAtURL:fromConnections:"),0,0,0)
+        Phone.complete(writer,sel(c"captureOutput:didFinishRecordingToOutputFileAtURL:fromConnections:error:"),0,0,0,0)
+        if !await_result(started) || !await_result(sem) {return 5}
         set(target,c"onCommand:",arg(menu,c"itemAtIndex:",3))
         return if string(msg(mailbox,c"firstObject"))=="screen" {0} else {5}
     }

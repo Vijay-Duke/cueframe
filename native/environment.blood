@@ -99,14 +99,14 @@ pub fn enable_phone() needs {System,Cocoa} {
     let _=System.enable(1,Property {selector:0x79657320},0,0,4,mut allow)
     pause(650.0)
 }
-pub fn mirror(id:str) -> (u64,u64) needs {Cocoa,System} {
+pub fn mirror(id:str) -> (u64,u64) needs {Cocoa,System,Phone} {
     enable_phone()
     let list=arg(cls(c"AVCaptureDevice"),c"devicesWithMediaType:",ns("muxx"))
     let device:u64=0
     for i in 0..msg(list,c"count") {
         let item=at(list,i)
         let name=string(msg(item,c"localizedName"))
-        if (!id.is_empty() && id==string(msg(item,c"uniqueID"))) || (id.is_empty() && (name.contains("iPhone") || name.contains("iPad"))) {
+        if (!id.is_empty() && id==string(msg(item,c"uniqueID"))) || (id.is_empty() && (name.contains("iPhone") || name.contains("iPad") || string(msg(item,c"modelID"))=="iOS Device")) {
             device=item
             break
         }
@@ -117,7 +117,15 @@ pub fn mirror(id:str) -> (u64,u64) needs {Cocoa,System} {
     if input==0 || arg(session,c"canAddInput:",input)&1==0 {return (0,0)}
     set(session,c"addInput:",input)
     let preview=arg(cls(c"AVCaptureVideoPreviewLayer"),c"layerWithSession:",session)
-    let rect=objc.CgRect.new(60.0,60.0,360.0,720.0)
+    let format=msg(msg(device,c"activeFormat"),c"formatDescription")
+    let ratio=0.5
+    if format!=0 && Phone.media(format)==0x76696465 {
+        let size=Phone.size(format)
+        if size.width>0 && size.height>0 {ratio=size.width.to_f64()/size.height.to_f64()}
+    }
+    let screen=Cocoa.frame(at(msg(cls(c"NSScreen"),c"screens"),0),sel(c"visibleFrame"))
+    let h=std.num.min(screen.size.height*0.80,screen.size.width*0.65/ratio)
+    let rect=objc.CgRect.new(screen.origin.x+32.0,screen.origin.y+32.0,h*ratio,h)
     let panel=Cocoa.window(msg(cls(c"NSPanel"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),rect,128,2,false)
     let view=msg(panel,c"contentView")
     set(view,c"setWantsLayer:",1)

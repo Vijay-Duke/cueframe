@@ -17,7 +17,12 @@ pub fn launch(binary:str,args:Vec<str>,out:str,err:str) -> bool needs {std.sys.P
     }
 }
 pub fn sibling(name:str) -> str needs {std.sys.Process} {
-    std.path.join(bin_dir(),if std.os.target_os()==2 { "$name.exe" } else { name.clone() })
+    if std.os.target_os()==2 {
+        let path=std.path.join(bin_dir(),"$name.exe").replace("/","\\")
+        if path.starts_with("\\\\?\\") && path.len()>6 && path.byte(5)==58 {return path[4..path.len()].clone()}
+        return path
+    }
+    std.path.join(bin_dir(),name)
 }
 pub fn studio(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Fs} {
     let argv:Vec<str> = []

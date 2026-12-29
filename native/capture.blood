@@ -101,11 +101,18 @@ pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
     objc.CgRect.new(r.origin.x,main.size.height-r.origin.y-r.size.height,r.size.width,r.size.height)
 }
 
-pub fn capture(args:Vec<str>) -> u8 needs {Cocoa,Tray,Services,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+pub fn capture(args:Vec<str>) -> u8 needs {Phone,Cocoa,Tray,Services,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
     let phone=args.contains("--iphone")
     let (session,phone_id)=if phone { mirror(flag(args,"--device")) } else {(0u64,0u64)}
     if phone && phone_id==0 {std.sys.Stdio.eprintln("No matching unlocked iOS device");return 2}
     defer { if session!=0 {let _=msg(session,c"stopRunning")} }
+    if phone && args[0]=="record" && !args.contains("--mirror-preview") {
+        let panel=arg(msg(cls(c"NSApplication"),c"sharedApplication"),c"windowWithWindowNumber:",phone_id)
+        if panel==0 {return 2}
+        let target=flip(Cocoa.frame(panel,sel(c"frame")))
+        let data=Log {source:"iphone",target:Target {mode:"device",app:"iPhone"}}
+        return raw_phone(session,target,args,mut data,std.path.join(args[1],"unfinished.json"))
+    }
     let share = content()
     if share==0 { return 2 }
     let config = msg(cls(c"SCStreamConfiguration"),c"new")
