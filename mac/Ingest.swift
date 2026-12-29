@@ -137,10 +137,12 @@ private func receive(_ fd: Int32, key: String, voice: Bool) async throws {
 }
 
 func serve(_ args: [String]) async throws {
-    let key = try token()
-    guard let port = UInt16(option("--port", in: args) ?? "47777"), port > 0 else {
+    let dev = args.first == "dev"
+    let key = dev ? "" : try token()
+    guard let port = UInt16(option("--port", in: args) ?? (dev ? "47778" : "47777")), port > 0 else {
         throw HelperError("Invalid port.")
     }
+    let page = dev ? try DevPage(args, port: port) : nil
     let sock = socket(AF_INET, SOCK_STREAM, 0)
     guard sock >= 0 else { throw HelperError("Cannot open socket.") }
     defer { close(sock) }
@@ -157,7 +159,8 @@ func serve(_ args: [String]) async throws {
         }
     }
     guard bound == 0, listen(sock, 8) == 0 else { throw HelperError("Port unavailable.") }
-    emit(["listening": "http://127.0.0.1:\(port)/ingest"])
+    let path = dev ? "/sdk.js" : "/ingest"
+    emit(["listening": "http://127.0.0.1:\(port)\(path)"])
     while true {
         let client = Darwin.accept(sock, nil, nil)
         if client < 0 {
@@ -168,7 +171,13 @@ func serve(_ args: [String]) async throws {
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, 4)
         var timeout = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-        do { try await receive(client, key: key, voice: args.contains("--transcribe")) } catch {
+        do {
+            if let page {
+                try page.handle(client)
+            } else {
+                try await receive(client, key: key, voice: args.contains("--transcribe"))
+            }
+        } catch {
             sendReply(client, "400 Bad Request", ["ok": false, "error": "Invalid or incomplete upload"])
         }
     }

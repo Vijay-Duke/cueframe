@@ -20,5 +20,9 @@ default:
             exit(0)
         } catch { fail(error.localizedDescription) }
     }
-    if args.first == "record" { NSApplication.shared.run() } else { dispatchMain() }
+    if args.first == "record" || args.first == "screenshot" {
+        NSApplication.shared.run()
+    } else {
+        dispatchMain()
+    }
 }

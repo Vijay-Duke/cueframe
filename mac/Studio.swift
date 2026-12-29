@@ -47,6 +47,8 @@ struct Entry: Identifiable {
     @Published var full = false
     @Published var expanded = false
     @Published var player: AVPlayer?
+    @Published var pendingDelivery: Task<Void, Never>?
+    @Published var pendingSession = ""
     @Published var recording = false
     @Published var masks = [Int: [CGRect]]()
     @Published var masking = false
@@ -242,9 +244,14 @@ struct Entry: Identifiable {
         let paste = BindingKey.get("pasteKey")
         keys.remove(1)
         keys.remove(2)
+        keys.remove(5)
         let first = keys.add(1, start.code, start.modifiers)
         let second = prefs.bool(forKey: "disablePaste") || keys.add(2, paste.code, paste.modifiers)
-        shortcutWarning = first && second ? "" : "Shortcut in use. Choose another in Settings."
+        let still = keys.add(5, kVK_ANSI_4, optionKey | shiftKey)
+        shortcutWarning =
+            !first || !second
+            ? "Shortcut in use. Choose another in Settings."
+            : (still ? "" : "Screenshot shortcut unavailable. Use the Record menu.")
         keys.action = { [weak self] code in
             guard let self else { return }
             switch code {
@@ -252,11 +259,18 @@ struct Entry: Identifiable {
             case 2: self.pasteLatest()
             case 3: self.recorder?.stop(true)
             case 4: self.recorder?.undo()
+            case 5: if self.recorder == nil { self.record("region", still: true) }
             default: break
             }
         }
     }
-    func record(_ mode: String) {
+    func cancelSend() {
+        pendingDelivery?.cancel()
+        pendingDelivery = nil
+        message("Delivery cancelled")
+    }
+    func record(_ mode: String, still: Bool = false) {
+        if pendingDelivery != nil { cancelSend() }
         if let recorder {
             recorder.stop(false)
             return
@@ -266,7 +280,24 @@ struct Entry: Identifiable {
         player = nil
         settings = false
         if mode == "device" {
-            work("Waiting for iPhone…") { try await phoneMovie(nil) }
+            work("Waiting for iPhone…") {
+                let root = try await phoneMovie(nil)
+                if prefs.bool(forKey: "compressPhone") {
+                    Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(60))
+                        guard prefs.bool(forKey: "compressPhone"), let self, self.busy.isEmpty, !self.recording,
+                            self.player == nil
+                        else { return }
+                        do {
+                            if try await compressPhone(root), self.url == root {
+                                self.doc = try root.file("scrawl.json").read()
+                                self.message("iPhone movie compressed")
+                            }
+                        } catch { self.message("Original retained. " + error.localizedDescription) }
+                    }
+                }
+                return root
+            }
             return
         }
         recording = true
@@ -290,6 +321,7 @@ struct Entry: Identifiable {
         }
         session.onComplete = { [weak self] result in
             guard let self else { return }
+            let destination = self.recorder?.pageSession
             self.recording = false
             self.recorder = nil
             self.show()
@@ -299,6 +331,19 @@ struct Entry: Identifiable {
                     self.refresh()
                     self.load(root)
                     if prefs.bool(forKey: "autoCopy") { self.copy() }
+                    if let destination {
+                        self.pendingDelivery = Task { [weak self] in
+                            try? await Task.sleep(for: .seconds(5))
+                            guard !Task.isCancelled, let self else { return }
+                            self.pendingDelivery = nil
+                            do {
+                                let state = try await DeliveryQueue.shared.send(
+                                    root, ["--session", destination, "--retry"])
+                                self.message(state)
+                            } catch { self.problem = error.localizedDescription }
+                        }
+                        self.pendingSession = destination
+                    }
                 }
             case .failure(let error): self.problem = error.localizedDescription
             }
@@ -307,7 +352,7 @@ struct Entry: Identifiable {
         Task {
             do {
                 while NSEvent.modifierFlags.contains(.shift) { try await Task.sleep(for: .milliseconds(25)) }
-                try await session.begin(mode: mode, mic: prefs.bool(forKey: "voice"))
+                try await session.begin(mode: mode, mic: !still && prefs.bool(forKey: "voice"), still: still)
             } catch { session.onComplete(.failure(error)) }
         }
     }

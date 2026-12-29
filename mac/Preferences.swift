@@ -10,6 +10,7 @@ struct Preferences: View {
     @AppStorage("labels") var labels = false
     @AppStorage("autoCopy") var autoCopy = false
     @AppStorage("links") var links = false
+    @AppStorage("compressPhone") var compressPhone = false
     @AppStorage("duck") var duck = false
     @AppStorage("days") var days = 0
     @AppStorage("mic") var mic = ""
@@ -101,6 +102,9 @@ struct Preferences: View {
                         Text("7 days, briefs for 30 days").tag(7)
                         Text("30 days, briefs for 90 days").tag(30)
                     }
+                    Toggle("Compress new cabled iPhone videos after one minute", isOn: $compressPhone)
+                    Text("Keeps a smaller HEVC version when possible and moves the original movie to Trash.")
+                        .font(.caption)
                     Text(folder.path).font(.caption).textSelection(.enabled)
                     HStack {
                         Button("Change…") {
@@ -123,6 +127,27 @@ struct Preferences: View {
                     }
                 }
                 Section("Privacy & Security") {
+                    HStack {
+                        Label("Drag Cueframe to the permission list", systemImage: "hand.draw")
+                            .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                        Spacer()
+                        Button("Reopen app") {
+                            Task {
+                                do {
+                                    let config = NSWorkspace.OpenConfiguration()
+                                    config.createsNewApplicationInstance = true
+                                    if let url = s.url { config.arguments = ["preview", url.path] }
+                                    _ = try await NSWorkspace.shared.openApplication(
+                                        at: Bundle.main.bundleURL, configuration: config)
+                                    NSApp.terminate(nil)
+                                } catch { note = error.localizedDescription }
+                            }
+                        }.disabled(s.recording || !s.busy.isEmpty || s.pendingDelivery != nil)
+                    }
+                    Text(
+                        "For Screen Recording or Accessibility, open Settings below. If access still shows as missing after you grant it, reopen the app."
+                    ).font(.caption)
                     ForEach(0..<4, id: \.self) { i in
                         HStack {
                             Text(

@@ -15,7 +15,7 @@ Choose What to Record… | stable@0.3.4 | The menu's picker opens on the pointer
 Auto-crop | stable@0.3.4 | Screen captures crop each keyframe to the window or region you worked in; uncropped frames stay in frames-full/. | Implemented
 More than one display | stable@0.3.4 | The picker, overlay and capsule follow the pointer between displays; each capture belongs to one display. | Display selected at start. Overlay stays on that display
 What to record and Recent Area | review:#69 | A Recording setting picks what the shortcut records, including the last area drawn, reused without another drag. | Configurable default and per-display area memory
-Screenshots | branch:proto/screenshots | ⌥⇧4 takes a still of an area, window or screen into a one-frame bundle. | Not implemented
+Screenshots | branch:proto/screenshots | ⌥⇧4 takes a still of an area, window or screen into a one-frame bundle. | ⌥⇧4 area screenshot, plus window and screen from Record
 
 ## While recording
 
@@ -67,9 +67,9 @@ Your own model | stable@0.3.13 | Runs your own program on the audio and reads a 
 
 Function | Upstream state | Behavior | Cueframe 0.1
 ---|---|---|---
-Dev-site captures to their session | stable@0.3.4 | A capture that ends on a localhost dev site goes to that project's newest OpenCode session, and is still copied. | Scrawl route diagnostics
-/sdk.js page registration | stable@0.3.4 | A dev page that loads Scrawl's /sdk.js names its session or project folder. | Not implemented
-Smart routing | experiment:smartRouting | Weighs more clues (tab, Ghostty pane, window title, transcript) and sends with a 3 s undo, or offers a choice. | Scrawl route diagnostics
+Dev-site captures to their session | stable@0.3.4 | A capture that ends on a localhost dev site goes to that project's newest OpenCode session, and is still copied. | Opt-in exact origin and session. No project discovery
+/sdk.js page registration | stable@0.3.4 | A dev page that loads Scrawl's /sdk.js names its session or project folder. | Focus registration for a configured local development origin
+Smart routing | experiment:smartRouting | Weighs more clues (tab, Ghostty pane, window title, transcript) and sends with a 3 s undo, or offers a choice. | Explicit session, browser focus checks and five-second cancellation
 Retries | stable@0.3.4 | A send OpenCode didn't take is retried every 15 s, backing off to 30 min, for a day. | Explicit local sends with --retry
 Agent on another Mac | stable@0.3.4 | Sends captures to the OpenCode server on another Mac over SSH, copying the bundle there first. | Scrawl send --scrawl
 Agents on other machines | branch:feat/remote-agents | Syncs captures to remote agent hosts and pastes the remote paths. | Not implemented
@@ -104,7 +104,7 @@ Function | Upstream state | Behavior | Cueframe 0.1
 Keep recordings | stable@0.3.4 | Video and audio go to the Trash after 7 days and whole bundles after 30; Settings › Storage picks 7, 30 days or Forever. | Forever by default. Optional 7/30 and 30/90 day schedules
 Hourly cleanup | stable@0.3.14 | Cleanup passes run hourly instead of daily and take zoom/ sheets with the media. | Implemented
 Pin a capture | stable@0.3.4 | scrawl pin keeps a capture out of cleanup; scrawl clean --dry-run shows what a pass would do. | Implemented
-Shrink iPhone video | stable@0.3.4 | A minute after a cabled capture, its video is re-encoded to HEVC at 1600 px (750 MB to 72 MB in one test). | Not implemented
+Shrink iPhone video | stable@0.3.4 | A minute after a cabled capture, its video is re-encoded to HEVC at 1600 px (750 MB to 72 MB in one test). | Opt-in after one minute while idle. HEVC up to 1600 px, original to Trash only for smaller output
 Choose the captures folder | stable@0.3.14 | Settings › Storage picks where new captures go instead of Application Support; an unusable folder falls back to the built-in one. | Implemented
 
 ## CLI and agent skill
@@ -136,8 +136,8 @@ Windows zip | stable@0.3.6 | scrawl.exe for Windows 10 (2004) and later on x64, 
 Linux AppImage | branch:feat/linux | AppImages for x86_64 and aarch64 (Ubuntu 24.04+), published by hand as linux-preview-N. | x64 CLI archive
 AUR package | review:#81 | yay -S scrawl-linux-bin installs the AppImage with a scrawl command. | Not implemented
 Welcome tour | stable@0.3.4 | A welcome, an 11 s demo of ⌥⇧S, one permissions checklist and a first capture; it resumes where any quit left it. | Interactive example and permission checks in Settings
-Drag-in permission card | stable@0.3.4 | For Screen Recording and Accessibility, a card flies to System Settings so you drag Scrawl into the list. | Not implemented
-Reopens after a grant | stable@0.3.4 | If a Screen Recording grant doesn't reach the running app, Scrawl reopens itself on the same screen. | Not implemented
+Drag-in permission card | stable@0.3.4 | For Screen Recording and Accessibility, a card flies to System Settings so you drag Scrawl into the list. | Draggable Cueframe item in Settings
+Reopens after a grant | stable@0.3.4 | If a Screen Recording grant doesn't reach the running app, Scrawl reopens itself on the same screen. | Manual reopen with current capture restored
 
 ## Platforms
 

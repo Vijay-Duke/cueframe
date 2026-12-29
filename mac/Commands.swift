@@ -7,6 +7,7 @@ let help = """
       cueframe [app]                              Open the library and menu bar
       cueframe demo [--out PATH]                  Generate an interactive sample
       cueframe record --duration SEC [--silent] [--area | --window ID | --iphone]
+      cueframe screenshot [--area | --window ID] [--out PATH]
       cueframe import MOVIE [--timeline FILE] [--out PATH] [--no-transcribe]
       cueframe preview BUNDLE                     Review locally
       cueframe inspect BUNDLE [--json | --marks | --brief Bug|Review|Timeline]
@@ -19,6 +20,7 @@ let help = """
       Add --sheet for PNG output instead of HTML.
       cueframe autocrop BUNDLE [--margin 0.2] [--out PATH] [--full]
       cueframe reprocess BUNDLE [--out PATH] [--transcribe]
+      cueframe compress-phone BUNDLE              Convert cabled iPhone MOV to smaller HEVC
       cueframe retranscribe BUNDLE [--command /path/to/transcriber | --hex]
       cueframe recover BUNDLE                     Complete an interrupted capture
       cueframe send BUNDLE --clipboard            Copy the brief and contact sheet
@@ -28,6 +30,8 @@ let help = """
       cueframe devices | mic list|watch|set ID | skill | doctor
       cueframe speech-model [--install] [--locale ID]
 
+      cueframe dev --origin URL --session ID [--port 47778] [--auto-send]
+      cueframe route --registered
       cueframe serve [--port 47777] [--transcribe]
       cueframe link --scheme NAME --url BASE [--qr FILE.png]
 
@@ -244,6 +248,12 @@ func cli(_ args: [String]) async throws {
         let u = try newBundle(output)
         _ = try await demo(u)
         try completedCapture(u, args)
+    case "screenshot":
+        let id = option("--window", in: args)
+        let mode = args.contains("--area") ? "region" : args.contains("--window") ? "window" : "display"
+        if let root = try await timedRecording(mode, id, output, false, 0, still: true) {
+            try completedCapture(root, args)
+        }
     case "record":
         guard let duration = Double(option("--duration", in: args) ?? "5"), (0.5...86400).contains(duration)
         else { throw HelperError("Use --duration 0.5 through 86400.") }
@@ -318,6 +328,10 @@ func cli(_ args: [String]) async throws {
     case "clean":
         try clean(
             Int(option("--days", in: args) ?? "") ?? prefs.integer(forKey: "days"), args.contains("--dry-run"))
+    case "dev": try await serve(args)
+    case "route" where args.contains("--registered"):
+        guard let row = DevPage.current() else { throw HelperError("No active page registered.") }
+        emit(row)
     case "serve" where !args.contains("--usb") && !args.contains("--scrawl"): try await serve(args)
     case "link" where args.contains("--url") && !args.contains("--scrawl"): try setupLink(args)
     case "hex":
@@ -400,6 +414,8 @@ func cli(_ args: [String]) async throws {
             try await exportMovie(root, doc, dest, args)
             print(dest.path)
         case "reprocess", "autocrop": print(try await reprocess(root, doc, output, args).path)
+        case "compress-phone":
+            print(try await compressPhone(root) ? "Compressed" : "Original retained")
         case "retranscribe":
             let revised = try await transcribe(
                 root, doc, command: option("--command", in: args), hex: args.contains("--hex"))
@@ -411,7 +427,7 @@ func cli(_ args: [String]) async throws {
 }
 
 @MainActor func timedRecording(
-    _ mode: String, _ id: String?, _ output: String?, _ mic: Bool, _ duration: Double
+    _ mode: String, _ id: String?, _ output: String?, _ mic: Bool, _ duration: Double, still: Bool = false
 ) async throws -> URL? {
     let recorder = Recorder()
     HotKeys.shared.action = { n in
@@ -425,7 +441,8 @@ func cli(_ args: [String]) async throws {
         }
         Task {
             do {
-                try await recorder.begin(mode: mode, windowID: id, out: output, mic: mic, seconds: duration)
+                try await recorder.begin(
+                    mode: mode, windowID: id, out: output, mic: mic, seconds: duration, still: still)
             } catch { recorder.onComplete(.failure(error)) }
         }
     }

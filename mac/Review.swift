@@ -84,6 +84,14 @@ struct StudioView: View {
             .foregroundStyle(Color.white)
             .tint(accent)
             .preferredColorScheme(.dark)
+            .overlay(alignment: .top) {
+                if s.pendingDelivery != nil {
+                    HStack {
+                        Text("Sending full recording brief to " + s.pendingSession + " in 5s").lineLimit(1)
+                        Button("Cancel") { s.cancelSend() }.keyboardShortcut(.cancelAction)
+                    }.padding(12).background(.regularMaterial, in: Capsule()).padding(.top, 8)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if !s.status.isEmpty || !s.busy.isEmpty {
                     HStack {
@@ -140,6 +148,10 @@ struct StudioView: View {
                     Button("Select area…") { s.record("region") }
                     Button("Recent area") { s.record("recent") }
                     Button("Connected iPhone…") { s.record("device") }
+                    Divider()
+                    Button("Screenshot area…    ⌥⇧4") { s.record("region", still: true) }
+                    Button("Screenshot window…") { s.record("window", still: true) }
+                    Button("Screenshot screen") { s.record("display", still: true) }
                 } label: {
                     Image(systemName: "chevron.down").frame(width: 33, height: 39)
                 }

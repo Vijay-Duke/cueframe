@@ -59,6 +59,18 @@ cueframe send invite.scrawl --session ses_example --dry-run
 
 Supply a real session ID and remove `--dry-run` to deliver. A different previously recorded recipient requires `--reroute`. The client uses a local service configuration or port 49374. Override with `CUEFRAME_OPENCODE_PORT` and use `OPENCODE_PASSWORD` for basic authentication. Use `--retry` for eligible failures. The running Mac app checks the outbox every 15 seconds with backoff up to 30 minutes for one day. The app needs access to the same configuration and authentication as the CLI.
 
+### Focused development page
+
+Start the opt-in registration service and specify the exact app origin and recipient you control.
+
+```sh
+cueframe dev --origin http://localhost:3000 --session ses_example
+```
+
+Include `<script src="http://127.0.0.1:47778/sdk.js"></script>` in the development page only. The script signals focus and blur. Run `cueframe route --registered` while the browser has focus to inspect the current route. A page never chooses the recipient. The registration expires after two seconds without a heartbeat. Stop the server with Control-C.
+
+By default this records the route locally without sending. With `--auto-send`, finishing a **full display** recording from the Mac app while the registered page is active in a supported foreground browser schedules the full brief and contact sheet for that session. Cancel in the review window within five seconds. Delivery includes automatic retries. This mode uses a focus signal that can briefly be stale after switching tabs. Use manual sends when recording private material. Browser security settings may prevent registration.
+
 ## iPhone
 
 In an iOS 18+ project, add this repository as a Swift package by revision, link CueframeKit and gate the capture gesture to internal builds. This library re-exports ScrawlKit. Register your app's custom URL scheme for pairing and follow the [pinned iOS integration instructions](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a) for app permissions and host hooks.
@@ -82,6 +94,8 @@ cueframe serve --port 47777
 ```
 
 Pass `--transcribe` to the receiver to process audio after ingest. To avoid a server, import an existing movie and timeline with `cueframe import demo.mp4 --timeline demo.json --no-transcribe`. For cabled recording, check `cueframe devices` and choose the connected iPhone from the Record menu.
+
+Settings → Storage can attempt HEVC compression a minute after a new cabled recording while the app is idle. You can also run `cueframe compress-phone PATH`. The conversion checks the new movie duration, audio track count and size. If conversion saves space, the bundle points to the new MP4 and the original MOV goes to Trash. Keep a separate copy if you need the source at full quality.
 
 ## Compatibility commands
 

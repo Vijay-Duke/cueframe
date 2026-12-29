@@ -25,6 +25,8 @@ This is a developer preview. The Mac app has an ad-hoc signature and no Apple no
 3. Move the pointer with **Shift** held to draw. **Option-Shift** draws a line. **Shift-click** places a pin. Use **⌘Z** to undo a stroke, the flag to bookmark a moment, or **Esc** to cancel.
 4. Press **⌥⇧S** again to finish. Review opens on the last marked moment when one exists. You can change the shortcuts and default recording target in Settings.
 
+For a still image, press **⌥⇧4** and select an area. The Record menu also offers window and full-screen screenshots. Each creates a one-frame bundle without audio or movie. In Settings → Privacy & Security you can drag the app into a permission list and reopen it after granting access.
+
 ### From a recording to a report
 
 - **Find the moment.** Search captures by title, app or narration. Search inside the recording for a phrase or action, filter by marks, then choose **Use matches** to include just those frames.
@@ -74,7 +76,7 @@ Cueframe is an independent project inspired by [Scrawl](https://github.com/kitla
 - [Blood engine](core) implements frame selection, annotation descriptions, transcript alignment, crop and camera planning, brief generation, report rendering, delivery decisions, ingest parsing and retention rules. It builds as a native CLI and a static library with a C interface.
 - [Blood viewer](viewer) implements graphical review, frame selection, navigation and clipboard actions using Blood UI.
 - [Mac host](mac) uses SwiftUI, AppKit, ScreenCaptureKit and AVFoundation for system access, recording, playback and native review. The build downloads four checksum-pinned Scrawl helpers for speech and media, export, iPhone mirroring and playback volume. [CueframeKit](Sources/CueframeKit) wraps a pinned ScrawlKit dependency for iOS.
-- The primary Mac workflow runs independently of a Scrawl installation. Some advanced commands still use its executable. Automatic dev-page routing, live speech preview, a bundled Parakeet model, automatic updates and full Windows recording parity remain open.
+- The primary Mac workflow runs independently of a Scrawl installation. Some advanced commands still use its executable. Automatic project discovery, live speech preview, a bundled Parakeet model, automatic updates and full Windows recording parity remain open.
 
 ## License
 

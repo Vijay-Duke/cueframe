@@ -112,6 +112,65 @@ class Integration(unittest.TestCase):
                 proc.terminate()
                 proc.communicate(timeout=5)
 
+    def test_dev_pages(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port = sock.getsockname()[1]
+        origin = "http://localhost:3000"
+        args = ["dev","--port",str(port),"--session","ses_fixture","--origin"]
+        with patch.dict(os.environ,CUEFRAME_ROUTING_DIR=str(self.d/"registrations")):
+            cue(*args,"https://example.com:3000",ok=False)
+            proc = subprocess.Popen([APP,*args,origin],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            def request(method,path,site=origin):
+                conn = http.client.HTTPConnection("127.0.0.1",port,timeout=3)
+                try:
+                    conn.request(method,path,headers={"Origin":site})
+                    response = conn.getresponse()
+                    return response.status,response.read()
+                finally:
+                    conn.close()
+            try:
+                for _ in range(80):
+                    try:
+                        status,script = request("GET","/sdk.js")
+                        break
+                    except ConnectionRefusedError:
+                        time.sleep(.05)
+                else:
+                    self.fail("Dev page service did not start")
+                self.assertEqual(status,200)
+                self.assertIn(b"document.hasFocus()",script)
+                self.assertNotIn(b"ses_fixture",script)
+                self.assertEqual(request("POST","/focus","https://evil.example")[0],400)
+                cue("route","--registered",ok=False)
+                self.assertEqual(request("POST","/focus")[0],200)
+                route = json.loads(cue("route","--registered"))
+                self.assertEqual(route["session"],"ses_fixture")
+                self.assertFalse(route["automatic"])
+                self.assertEqual(request("POST","/blur")[0],200)
+                cue("route","--registered",ok=False)
+            finally:
+                proc.terminate()
+                proc.communicate(timeout=5)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"),"requires FFmpeg")
+    def test_phone_compression(self):
+        bundle = self.d/"mirror.scrawl"
+        bundle.mkdir()
+        path = bundle/"recording.mov"
+        run("ffmpeg","-loglevel","error","-f","lavfi","-i","testsrc2=size=640x360:rate=24","-t","2",
+            "-c:v","prores_ks","-profile:v","3",path)
+        size = path.stat().st_size
+        doc = dict(self.doc,video=path.name,durationMs=2000,device={"capture":"mirror"},strokes=[],events=[])
+        (bundle/"scrawl.json").write_text(json.dumps(doc))
+        self.assertIn("Compressed",cue("compress-phone",bundle))
+        result = bundle/manifest(bundle)["video"]
+        self.assertTrue(result.exists())
+        self.assertLess(result.stat().st_size,size)
+        cue("compress-phone",bundle,ok=False)
+        cue("compress-phone",self.root,ok=False)
+
+
     def test_delivery(self):
         dest = self.d/"delivery.scrawl"
         shutil.copytree(self.root,dest)

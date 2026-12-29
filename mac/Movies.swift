@@ -252,3 +252,38 @@ func exportMovie(_ root: URL, _ doc: Object, _ out: URL, _ args: [String]) async
     try temp.write(plan)
     try await Exporter.run(plan: temp)
 }
+
+func compressPhone(_ root: URL) async throws -> Bool {
+    let manifest = try root.child("scrawl.json")
+    var doc = try manifest.read()
+    guard doc.obj("device").str("capture") == "mirror", doc.str("video") == "recording.mov" else {
+        throw HelperError("Choose an uncompressed cabled iPhone recording.")
+    }
+    let original = try root.child("recording.mov")
+    let attributes = try original.resourceValues(forKeys: [.isSymbolicLinkKey, .fileSizeKey])
+    guard attributes.isSymbolicLink != true, let size = attributes.fileSize else {
+        throw HelperError("Invalid source movie.")
+    }
+    let temp = try root.child(UUID().uuidString + ".mp4")
+    defer { if temp.exists { try? fm.removeItem(at: temp) } }
+    let input = try await Media.probe(original)
+    try await exportMovie(
+        root, doc, temp, ["--hevc", "--crop", "full", "--size", "1600", "--no-clicks", "--no-ink"])
+    let output = try await Media.probe(temp)
+    guard abs(input.int("durationMs") - output.int("durationMs")) <= 200,
+        input.int("audioTracks") <= output.int("audioTracks"),
+        output.int("width") > 0, output.int("height") > 0,
+        let count = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize, count > 0, count < size
+    else { return false }
+    let dest = try root.child("recording.mp4")
+    doc = try manifest.read()
+    guard doc.str("video") == "recording.mov" else { return false }
+    try fm.moveItem(at: temp, to: dest)
+    doc["video"] = "recording.mp4"
+    do { try manifest.write(doc) } catch {
+        try? fm.removeItem(at: dest)
+        throw error
+    }
+    try? fm.trashItem(at: original, resultingItemURL: nil)
+    return true
+}

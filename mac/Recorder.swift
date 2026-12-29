@@ -164,13 +164,15 @@ struct CapsuleView: View {
     var sampledAt = -2000
     var current = [Int](), strokeStart = 0, lastMove = 0, lastSave = 0, lastApp = ""
     var down: (CGPoint, Int)?
+    var pageSession: String?
     var chooseTarget: ((String) -> Void)?
     var onComplete: (Result<URL?, Error>) -> Void = { _ in }
     var playback: Pipe?
     var elapsed: Int { max(0, Int((ProcessInfo.processInfo.systemUptime - start) * 1000)) }
 
     @MainActor func begin(
-        mode: String, windowID: String? = nil, out: String? = nil, mic: Bool = true, seconds: Double? = nil
+        mode: String, windowID: String? = nil, out: String? = nil, mic: Bool = true, seconds: Double? = nil,
+        still: Bool = false
     ) async throws {
         guard !NSScreen.screens.isEmpty else { throw HelperError("Connect a display first.") }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
@@ -271,6 +273,22 @@ struct CapsuleView: View {
             "scale": scale,
         ]
         doc["target"] = target
+        if still {
+            cfg.captureMicrophone = false
+            cfg.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            doc.removeValue(forKey: "video")
+            doc["durationMs"] = 1
+            doc["note"] = name + " screenshot"
+            doc["keyframes"] = try core("build", doc).rows("keyframes")
+            try fm.createDirectory(at: root.file("frames"), withIntermediateDirectories: false)
+            try writePNG(image, root.file("frames/frame-01.png"))
+            try sheet([image], root.file("contact-sheet.png"))
+            try agentText(doc, root).write(to: root.file("summary.md"), atomically: true, encoding: .utf8)
+            try root.file("scrawl.json").write(doc)
+            onComplete(.success(root))
+            return
+        }
         try root.file("unfinished.json").write(doc)
         let conf = SCRecordingOutputConfiguration()
         conf.outputURL = root.file("recording.mp4")
@@ -508,6 +526,9 @@ struct CapsuleView: View {
         guard started, !stopping, !ended, cancel || elapsed > 400 else { return }
         stopping = true
         cancelled = cancel
+        if !cancel, chooseTarget != nil, doc.obj("target").str("mode") == "display" {
+            pageSession = DevPage.activeBrowser()
+        }
         closeStroke()
         checkpoint()
         hide()

@@ -25,3 +25,16 @@ assert len(doc['keyframes']) >= 2
 assert 'audio' not in doc
 print('Window recording passed',doc['durationMs'], 'ms', len(doc['keyframes']),'frames')
 PY
+still=$(build/cueframe screenshot --window "$id")
+build/cueframe-core verify "$still"
+python3 - "$still" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+doc = json.loads((root/"scrawl.json").read_text())
+assert doc['target']['mode'] == 'window'
+assert len(doc['keyframes']) == 1
+assert "video" not in doc and "audio" not in doc
+assert (root/doc['keyframes'][0]['file']).is_file()
+print("Single-window screenshot passed")
+PY
