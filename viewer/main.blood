@@ -170,6 +170,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                         if s.mac {
                             v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
                             v.button_styled("input",if s.prefs.device.is_empty() {"Default input"} else {clip(s.prefs.device.split("\t").get_cloned(1) ?? "Input",30)},low,.Job("mic"))
+                            v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
                             v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
                             v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
                             v.button_styled("key",if s.prefs.alt {"⌃⌥⇧ S / 4 / V"} else {"⌥⇧ S / 4 / V"},low,.Field("alt"))

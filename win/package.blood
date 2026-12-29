@@ -1,0 +1,8 @@
+Package {
+    name: "windows"
+    entry: "windows.main"
+    ffi: Ffi {
+        symbols: ["GetCursorPos","GetAsyncKeyState","GetSystemMetrics","GetForegroundWindow","GetWindowRect","GetWindowTextA","SetProcessDPIAware"]
+        windows: Link {libs:["user32"]}
+    }
+}

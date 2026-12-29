@@ -52,11 +52,32 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     let ms = parse_time(flag(args,"--duration") ?? "5") ?? 0
     if ms<500 || ms>7200000 { return bad("Use --duration between 0.5 and 7200 seconds") }
     let root = flag(args,"--out") ?? std.path.join(library(),"cue-${unique()}.scrawl")
+    if std.os.target_os()==2 && file(sibling("cueframe-win")) && args[0]=="record" {
+        let dir=if args.contains("--source") {args[1].clone()} else {root.clone()}
+        if ms<2000 || !fresh(dir) {return bad("Use a fresh directory and at least two seconds")}
+        let device=if args.contains("--silent") {""} else {flag(args,"--mic") ?? ""}
+        let cmd=std.sys.command(sibling("cueframe-win"))
+        cmd.args=[fullpath(dir),"${ms/1000}",flag(args,"--stop-file") ?? "",device]
+        let output=std.sys.Process.run_status(cmd) ?? return bad("Cannot start the Windows capture helper")
+        if output.status==(.Code {code:11}) {
+            let trash=std.path.join(library(),".Trash")
+            std.sys.Fs.make_dir_all(trash) ?? return bad("Cancelled")
+            std.sys.Fs.rename(dir,std.path.join(trash,"cancelled-${unique()}")) ?? return bad("Cancelled")
+            return bad("Cancelled")
+        }
+        if output.status!=(.Code {code:0}) {return bad("Cannot capture the desktop. Check FFmpeg and input device.")}
+        let options:Vec<str> = ["recover",dir.clone()]
+        for a in args {options.push(a.clone())}
+        return after_capture(create_bundle(dir,options),args)
+    }
     if std.os.target_os()!=1 {
         let params:Vec<str> = ["record",root, "--source",if std.os.target_os()==2 { "desktop" } else { "x11" },"--duration","${ms/1000}"]
         if args[0]=="screenshot" { return bad("This mode requires macOS") }
         return after_capture(record_command(params),args)
     }
+    let targets:u64=0
+    for target in ["--iphone","--window","--area","--recent"] {if args.contains(target) {targets+=1}}
+    if targets>1 {return bad("Choose a single recording target")}
     if !fresh(root) { return bad("Choose a new bundle destination") }
     let input:Vec<str> = [args[0].clone(),fullpath(root),"--ms","$ms"]
     for name in ["--area","--silent","--iphone","--labels","--recent","--duck"] { if args.contains(name) { input.push(name.clone()) } }

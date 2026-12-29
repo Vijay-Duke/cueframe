@@ -45,7 +45,7 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
     let cmd=std.sys.command(cueframe.sibling("cueframe"))
     cmd.args=params.clone()
     let rec=params[0]=="record" || params[0]=="screenshot"
-    if rec && s.mac {cmd.args.push("--stop-file");cmd.args.push(stop.clone())}
+    if rec {cmd.args.push("--stop-file");cmd.args.push(stop.clone())}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.File {path:path.clone()},stderr:.File {path:err.clone()},own_group:false,reset_sigpipe:true}) ?? {
         s.notice="Cannot start cueframe. Keep it next to the viewer."
         return true

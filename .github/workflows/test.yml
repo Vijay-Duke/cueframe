@@ -59,6 +59,11 @@ jobs:
           Expand-Archive $archive -DestinationPath "$env:RUNNER_TEMP/blood"
           (Get-ChildItem "$env:RUNNER_TEMP/blood" -Recurse -Filter blood.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
       - run: blood test
+      - name: Build Windows capture controls
+        working-directory: win
+        run: |
+          blood test
+          blood build -o ../cueframe-win.exe
       - run: blood build -o cueframe-core.exe
       - run: .\cueframe-core.exe --help
       - name: Verify recording pipeline on generated frames
@@ -70,4 +75,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cueframe-core-Windows
-          path: cueframe-core.exe
+          path: |
+            cueframe-core.exe
+            cueframe-win.exe

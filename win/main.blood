@@ -1,0 +1,161 @@
+namespace windows
+
+@repr(C)
+@derive(Copy)
+pub struct Point { x:i32 = 0, y:i32 = 0 }
+@repr(C)
+@derive(Copy)
+pub struct Rect { left:i32=0,top:i32=0,right:i32=0,bottom:i32=0 }
+extern service Desktop {
+    fn cursor(mut point:Point) -> i32 = "GetCursorPos"
+    fn held(key:i32) -> i16 = "GetAsyncKeyState"
+    fn metric(i:i32) -> i32 = "GetSystemMetrics"
+    fn foreground() -> u64 = "GetForegroundWindow"
+    fn bounds(id:u64,mut rect:Rect) -> i32 = "GetWindowRect"
+    fn scale() -> i32 = "SetProcessDPIAware"
+}
+@derive(std.Json)
+pub struct Stroke {t0:u64=0,t1:u64=0,pts:Vec<i64> = [],pin:u64=0}
+@derive(std.Json)
+pub struct Click {
+    kind:str="click",t:u64=0,t1:u64=0,x:f64=0.0,y:f64=0.0,x0:f64=0.0,y0:f64=0.0,x1:f64=0.0,y1:f64=0.0
+}
+@derive(std.Json)
+pub struct Surface {bounds:Vec<i64>,frontmost:bool=true}
+@derive(std.Json)
+pub struct Snapshot {t:u64,windows:Vec<Surface>}
+@derive(std.Json)
+pub struct Target {mode:str="display",app:str="Windows"}
+@derive(std.Json)
+pub struct Log {
+    durationMs:u64=0
+    target:Target=Target {}
+    video:str="recording.mp4"
+    events:Vec<Click> = []
+    strokes:Vec<Stroke> = []
+    windows:Vec<Snapshot> = []
+    cursor:Vec<Vec<f64>> = []
+    flags:Vec<u64> = []
+}
+priv fn finish(mut log:Log,mut s:Stroke,t:u64) {
+    if s.pts.len()>=6 {s.t1=t;log.strokes.push(s.clone())}
+    s.pts.clear()
+}
+priv fn record(args:Vec<str>) -> u8 needs {Desktop,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let _=Desktop.scale()
+    let width=Desktop.metric(0)
+    let height=Desktop.metric(1)
+    let seconds=std.num.parse_u64(args[1]) ?? return 1
+    if seconds<2 || seconds>7200 || width<2 || height<2 {return 1}
+    let cmd=std.sys.command("ffmpeg")
+    cmd.cwd=args[0].clone()
+    cmd.args=["-hide_banner","-loglevel","error","-n","-f","gdigrab","-framerate","24","-video_size","${width}x${height}","-i","desktop"]
+    if args.len()>3 && !args[3].is_empty() {
+        for option in ["-f","dshow","-i","audio=${args[3]}","-c:a","aac"] {cmd.args.push(option.clone())}
+    }
+    for option in ["-t","$seconds","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2","-pix_fmt","yuv420p","-c:v","libx264","-preset","veryfast","recording.mp4"] {cmd.args.push(option.clone())}
+    let stop=args[2]
+    let checkpoint=std.path.join(args[0],"unfinished.json")
+    let log=Log {}
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 2
+    let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Pipe,stdout:.Null,stderr:.Inherit,own_group:true,reset_sigpipe:true}) ?? return 3
+    let start=std.sys.Clock.now()
+    let p=Point {}
+    let held=false
+    let flag=false
+    let undo=false
+    let cancel=false
+    let click=Click {}
+    let line=Stroke {}
+    let next:u64=0
+    let save:u64=0
+    let pin:u64=0
+    loop {
+        let t=(std.sys.Clock.now()-start)/1000000
+        log.durationMs=t
+        if Desktop.held(27)<0 {cancel=true;break}
+        if t>=seconds*1000 || (!stop.is_empty() && (std.sys.Fs.exists(stop) ?? false)) {break}
+        if (std.sys.IoChild.try_wait(mut child) ?? break).is_some() {break}
+        let shift=Desktop.held(16)<0
+        let alt=Desktop.held(18)<0
+        let marked=shift && alt && Desktop.held(77)<0
+        if marked && !flag {log.flags.push(t)}
+        flag=marked
+        let z=Desktop.held(17)<0 && Desktop.held(90)<0
+        if z && !undo {
+            if !line.pts.is_empty() {line.pts.clear()}
+            else {let _=log.strokes.pop() ?? Stroke {}}
+        }
+        undo=z
+        if Desktop.cursor(mut p)!=0 && p.x>=0 && p.y>=0 && p.x<width && p.y<height {
+            let x=p.x.to_f64()/width.to_f64()
+            let y=p.y.to_f64()/height.to_f64()
+            if t>=next {log.cursor.push([t.to_f64(),x,y]);next=t+100}
+            if t>=save {
+                let r=Rect {}
+                if Desktop.bounds(Desktop.foreground(),mut r)!=0 {
+                    let bounds:Vec<i64> = [r.left.to_i64(),r.top.to_i64(),(r.right-r.left).to_i64(),(r.bottom-r.top).to_i64()]
+                    log.windows.push(Snapshot {t:t,windows:[Surface {bounds:bounds}]})
+                }
+                std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? break
+                save=t+2000
+            }
+            let down=Desktop.held(1)<0 || Desktop.held(2)<0
+            if down && !held {click=Click {t:t,x:x,y:y}}
+            if held && !down {
+                if shift {
+                    pin+=1
+                    log.strokes.push(Stroke {t0:click.t,t1:t,pin:pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
+                    line.pts.clear()
+                } else {
+                    if (x-click.x).abs()+(y-click.y).abs()>0.015 {
+                        click.kind="drag"
+                        click.t1=t
+                        click.x0=click.x
+                        click.y0=click.y
+                        click.x1=x
+                        click.y1=y
+                    }
+                    log.events.push(click.clone())
+                }
+            }
+            held=down
+            if shift && !marked && !undo {
+                let a=(x*10000.0).to_i64()
+                let b=(y*10000.0).to_i64()
+                let n=line.pts.len()
+                if n==0 {line.t0=t}
+                if n==0 || line.pts[n-3]!=a || line.pts[n-2]!=b {
+                    if alt && n>3 {line.pts=line.pts.slice(0,3)}
+                    line.pts.push(a)
+                    line.pts.push(b)
+                    line.pts.push((t-line.t0).to_i64())
+                }
+            } else {finish(mut log,mut line,t)}
+        } else {held=false;finish(mut log,mut line,t)}
+        std.sys.Clock.sleep(std.time.millis(15))
+    }
+    finish(mut log,mut line,log.durationMs)
+    std.sys.IoChild.write_all(mut child,"q\n") ?? ()
+    let status=std.sys.IoChild.wait(move child) ?? return 4
+    if cancel {return 11}
+    if status!=(.Code {code:0}) {return 5}
+    std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 6
+    0
+}
+pub fn main() -> u8 {
+    provide {std.sys.Host,Desktop} {
+        let args=std.os.args()
+        if args.len()<3 {return 64}
+        record(args)
+    }
+}
+test "save only a complete stroke" {
+    let log=Log {}
+    let s=Stroke {pts:[0,0,0]}
+    finish(mut log,mut s,55)
+    assert log.strokes.is_empty()
+    s.pts=[0,0,0,100,120,12]
+    finish(mut log,mut s,95)
+    assert log.strokes[0].t1==95
+}
