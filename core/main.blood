@@ -1,0 +1,55 @@
+namespace cueframe
+
+
+@export("cue_run")
+pub fn bridge(input: [u8], mut output: [u8]) -> u64 {
+    let result = run(std.text.from_utf8_slice(input) ?? "")
+    if result.len() <= output.len() {
+        for i in 0..result.len() { output[i] = result.byte(i) }
+    }
+    result.len()
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let input = std.sys.Stdio.read_all_bytes(67108864)?.to_str()?
+    std.sys.Stdio.write_out(run(input))?
+}
+
+pub fn dispatch(r: Request) -> ResultData {
+    if r.capture.durationMs > 86400000 { return ResultData { error: "Duration exceeds one day" } }
+    match r.op {
+        "phone" => phone(r.timeline),
+        "build" => build(r),
+        "brief" => brief(r),
+        "zoom" => range_plan(r),
+        "frames" => range_plan(r),
+        "camera" => camera(r),
+        "marks" => ResultData { marks: r.capture.marks.clone() },
+        _ => ResultData { error: "Unknown operation" },
+    }
+}
+
+pub fn run(input: str) -> str {
+    let r = std.json.decode<Request>(input) ?? return std.json.encode(ResultData { error: "Invalid capture data" })
+    std.json.encode(dispatch(r))
+}
+
+test "malformed request has a useful error" {
+    assert run("{").contains("Invalid capture data")
+}
+
+test "one-tick recording" {
+    let plan = build(Request { op: "build" })
+    assert plan.keyframes.len() == 1
+}
+
+test "pins outrank scenes and clicks" {
+    let c = Capture { durationMs: 8000, scenes: [500,850,1750,2100,4210,6000,7200],
+        strokes: [Stroke { t0: 500,t1: 500,pts: [3000,7000,0],pin: 1 }],
+        events: [Event { t: 260,kind: "click" }] }
+    let p = build(Request { op: "build",capture: c })
+    assert p.keyframes.len() <= 6
+    assert p.keyframes[0].t == 500
+    assert p.marks[0].shape == "pin"
+    assert p.marks[0].frame == "frames/frame-01.png"
+}

@@ -1,0 +1,165 @@
+namespace cueframe
+
+// The wire format keeps the original Scrawl clock in milliseconds. Inputs may
+// contain extra keys. The host preserves those when committing a new manifest.
+@derive(std.Json)
+pub struct Event {
+    t: u64
+    kind: str
+    t1: u64 = 0
+    x: f64 = 0.5
+    y: f64 = 0.5
+    x0: f64 = 0.5
+    y0: f64 = 0.5
+    x1: f64 = 0.5
+    y1: f64 = 0.5
+    label: str = ""
+    app: str = ""
+    shortcut: str = ""
+}
+
+@derive(std.Json)
+pub struct Stroke {
+    t0: u64
+    t1: u64
+    pts: Vec<i64> = []
+    pin: u64 = 0
+    laser: bool = false
+    on: str = ""
+}
+
+@derive(std.Json)
+pub struct Mark {
+    id: str
+    strokes: Vec<u64> = []
+    t0: u64
+    t1: u64
+    boxNorm: Vec<f64>
+    shape: str
+    description: str
+    frame: str = ""
+}
+
+@derive(std.Json)
+pub struct Segment {
+    t0: u64
+    t1: u64
+    text: str
+}
+
+@derive(std.Json)
+pub struct Transcript {
+    text: str = ""
+    segments: Vec<Segment> = []
+    words: Vec<Segment> = []
+}
+
+@derive(std.Json)
+pub struct Frame {
+    t: u64
+    index: u64
+    reason: str
+    file: str
+    event: str = ""
+    said: str = ""
+    crop: Vec<f64> = [0.0, 0.0, 1.0, 1.0]
+}
+
+@derive(std.Json)
+pub struct Target {
+    mode: str = "window"
+    app: str = ""
+}
+
+@derive(std.Json)
+pub struct Capture {
+    durationMs: u64
+    transcript: Transcript = Transcript {}
+    target: Target = Target {}
+    strokes: Vec<Stroke> = []
+    events: Vec<Event> = []
+    flags: Vec<u64> = []
+    scenes: Vec<u64> = []
+    marks: Vec<Mark> = []
+    keyframes: Vec<Frame> = []
+    note: str = ""
+    videoOffsetMs: u64 = 0
+    screens: Vec<Screen> = []
+}
+
+@derive(std.Json)
+pub struct Screen {
+    t0: u64
+    t1: u64
+    name: str
+}
+
+@derive(std.Json)
+pub struct Request {
+    timeline: Timeline = Timeline {}
+    op: str
+    capture: Capture = Capture { durationMs: 0 }
+    path: str = ""
+    template: str = "Brief"
+    query: str = ""
+    to: str = ""
+    mark: u64 = 0
+    count: u64 = 9
+    selected: Vec<u64> = []
+    narration: bool = true
+    title: str = ""
+    zoom: bool = false
+    full: bool = false
+    margin: f64 = 0.16
+}
+
+@derive(std.Json)
+pub struct ResultData {
+    events: Vec<Event> = []
+    strokes: Vec<Stroke> = []
+    text: str = ""
+    error: str = ""
+    keyframes: Vec<Frame> = []
+    marks: Vec<Mark> = []
+    times: Vec<u64> = []
+    camera: Vec<Vec<f64>> = []
+    crop: Vec<f64> = []
+}
+
+pub fn distance(a: u64, b: u64) -> u64 {
+    if a >= b { a - b } else { b - a }
+}
+
+pub fn two(n: u64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+pub fn clock(t: u64) -> str {
+    "${t / 60000}:${two(t / 1000 % 60)}"
+}
+
+pub fn parse_time(s: str) -> Option<u64> {
+    let value = s.trim()
+    if value.ends_with("ms") {
+        let ms = std.num.parse_u64(value[0..value.len()-2]) ?? return .None
+        return .Some(ms)
+    }
+    let parts = value.split(":")
+    if parts.len() > 2 { return .None }
+    let mins = if parts.len() == 2 { std.num.parse_u64(parts[0]) ?? return .None } else { 0 }
+    let last = parts[parts.len()-1]
+    let sec = if last.ends_with("s") { last[0..last.len()-1].clone() } else { last.clone() }
+    let n = std.num.parse_f64(sec) ?? return .None
+    if mins > 1000000 || !(n >= 0.0 && n < 100000000.0) || (parts.len() == 2 && n >= 60.0) { return .None }
+    .Some(mins * 60000 + (n * 1000.0 + 0.5).to_u64())
+}
+
+test "time syntax" {
+    assert parse_time("1:05.25") == .Some(65250)
+    assert parse_time("1.2s") == .Some(1200)
+    assert parse_time("230ms") == .Some(230)
+    assert parse_time("1:75").is_none()
+    assert parse_time("-1").is_none()
+    assert parse_time("inf").is_none()
+    assert clock(73800) == "1:13"
+}

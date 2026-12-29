@@ -1,0 +1,102 @@
+namespace cueframe
+
+priv fn extend(mut b: Vec<f64>, x: f64, y: f64) {
+    b[0] = std.num.min(b[0], x)
+    b[1] = std.num.min(b[1], y)
+    b[2] = std.num.max(b[2], x)
+    b[3] = std.num.max(b[3], y)
+}
+
+priv fn activity(mut b: Vec<f64>, e: Event) {
+    if e.kind == "drag" {
+        extend(mut b, e.x0, e.y0)
+        extend(mut b, e.x1, e.y1)
+    } else if e.kind == "click" || e.kind == "scroll" || e.kind == "point" {
+        extend(mut b, e.x, e.y)
+    }
+}
+
+priv fn padded(b: Vec<f64>, margin: f64) -> Vec<f64> {
+    if b[0] > b[2] || b[1] > b[3] { return [0.0,0.0,1.0,1.0] }
+    let size = std.num.clamp(std.num.max(b[2]-b[0], b[3]-b[1]) + 2.0 * std.num.clamp(margin,0.0,0.5), 0.47, 1.0)
+    let x = std.num.clamp((b[0]+b[2]-size)*0.5,0.0,1.0-size)
+    let y = std.num.clamp((b[1]+b[3]-size)*0.5,0.0,1.0-size)
+    [x,y,x+size,y+size]
+}
+
+pub fn focus(r: Request, frames: Vec<Frame>, marks: Vec<Mark>, i: u64) -> Vec<f64> {
+    if r.full || r.capture.target.mode != "display" { return [0.0,0.0,1.0,1.0] }
+    let b: Vec<f64> = [1.0,1.0,0.0,0.0]
+    for m in marks {
+        if m.frame == frames[i].file && m.boxNorm.len() == 4 {
+            extend(mut b,m.boxNorm[0],m.boxNorm[1])
+            extend(mut b,m.boxNorm[2],m.boxNorm[3])
+        }
+    }
+    for e in r.capture.events {
+        if nearest(frames,e.t) == i { activity(mut b,e) }
+    }
+    padded(b,r.margin)
+}
+
+priv struct Point {
+    t: u64
+    x: f64
+    y: f64
+}
+
+// Sample a low-pass camera path at 25 Hz. Encoder interpolates these keys
+// on its own frame clock. Activity outside the safe zone pulls the lens.
+pub fn camera(r: Request) -> ResultData {
+    let c = r.capture
+    let bounds: Vec<f64> = [1.0,1.0,0.0,0.0]
+    let points: Vec<Point> = []
+    for e in c.events {
+        activity(mut bounds,e)
+        if e.kind == "click" || e.kind == "drag" {
+            points.push(Point { t: e.t, x: if e.kind == "drag" { e.x1 } else { e.x }, y: if e.kind == "drag" { e.y1 } else { e.y } })
+        }
+    }
+    for m in c.marks {
+        let b = m.boxNorm
+        if b.len() != 4 { continue }
+        extend(mut bounds,b[0],b[1])
+        extend(mut bounds,b[2],b[3])
+        points.push(Point { t: m.t0, x: (b[0]+b[2])/2.0, y: (b[1]+b[3])/2.0 })
+    }
+    points.sort_by { a,b => a.t.cmp(b.t) }
+    let crop: Vec<f64> = if r.full || c.target.mode != "display" { [0.0,0.0,1.0,1.0] } else { padded(bounds, r.margin) }
+    if !r.zoom || points.is_empty() { return ResultData { crop: crop } }
+    let keys: Vec<Vec<f64>> = []
+    let x = crop[0]
+    let y = crop[1]
+    let w = crop[2]-x
+    let size = w
+    let i: u64 = 0
+    let t: u64 = 0
+    while t <= c.durationMs {
+        let now = t + std.num.min(c.videoOffsetMs, c.durationMs)
+        while i+1 < points.len() && points[i+1].t <= now { i += 1 }
+        let p = points[i]
+        let active = p.t <= now && now - p.t < 2500
+        let target = if active { w * 0.62 } else { w }
+        let tx = std.num.clamp(p.x - target/2.0, crop[0], std.num.max(crop[0],crop[2]-target))
+        let ty = std.num.clamp(p.y - target/2.0, crop[1], std.num.max(crop[1],crop[3]-target))
+        x += (tx-x)*0.19
+        y += (ty-y)*0.19
+        size += (target-size)*0.19
+        keys.push([t.to_f64(),x,y,x+size,y+size])
+        t += 40
+    }
+    ResultData { camera: keys, crop: crop }
+}
+
+test "camera never leaves source at corners" {
+    let c = Capture { durationMs: 4000, events: [Event { kind: "click", t: 100, x: 1.0, y: 0.0 }] }
+    let path = camera(Request { op: "camera", capture: c, zoom: true }).camera
+    assert path.len() == 101
+    for k in path {
+        assert k[1] >= 0.0 && k[2] >= 0.0 && k[3] < 1.000001 && k[4] < 1.000001
+    }
+    assert path[30][1] > 0.35 && path[100][1] < 0.01
+}

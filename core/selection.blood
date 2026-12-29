@@ -1,0 +1,180 @@
+namespace cueframe
+
+priv fn unit(x: i64) -> f64 {
+    std.num.clamp(x, 0, 10000).to_f64() / 10000.0
+}
+
+priv fn box(s: Stroke) -> Vec<f64> {
+    let b: Vec<f64> = [1.0, 1.0, 0.0, 0.0]
+    for i in 0..(s.pts.len() / 3) {
+        let x = unit(s.pts[i * 3])
+        let y = unit(s.pts[i * 3 + 1])
+        b[0] = std.num.min(b[0], x)
+        b[1] = std.num.min(b[1], y)
+        b[2] = std.num.max(b[2], x)
+        b[3] = std.num.max(b[3], y)
+    }
+    b
+}
+
+priv fn shape(s: Stroke, b: Vec<f64>) -> str {
+    if s.pin > 0 { return "pin" }
+    let dx = b[2] - b[0]
+    let dy = b[3] - b[1]
+    if dx + dy < 0.01 { return "tap" }
+    let end = s.pts.len() - 3
+    let x = unit(s.pts[0]) - unit(s.pts[end])
+    let y = unit(s.pts[1]) - unit(s.pts[end+1])
+    if x*x + y*y < (dx*dx + dy*dy)*0.16 && s.pts.len() >= 15 { return "circle" }
+    if dy < dx * 0.15 { return "underline" }
+    if dx < dy * 0.15 || s.pts.len() == 6 { return "line" }
+    "mark"
+}
+
+priv fn annotations(c: Capture) -> Vec<Mark> {
+    let marks: Vec<Mark> = []
+    for i in 0..c.strokes.len() {
+        let s = c.strokes[i]
+        if s.laser || s.pts.len() < 3 || s.pts.len() % 3 != 0 { continue }
+        let b = box(s)
+        let kind = shape(s, b)
+        let what = if s.pin > 0 { "Pin ${s.pin}" } else { kind.clone() }
+        let label = if s.on.is_empty() { "" } else { " on ${s.on}" }
+        let pos = "${((b[0]+b[2])*50.0).to_u64()}%, ${((b[1]+b[3])*50.0).to_u64()}%"
+        let t = std.num.min(c.durationMs, s.t0)
+        let end = std.num.clamp(s.t1, t, c.durationMs)
+        marks.push(Mark { id: "", strokes: [i], t0: t, t1: end, boxNorm: b, shape: kind, description: "$what$label at $pos" })
+    }
+    for t in c.flags {
+        if t <= c.durationMs {
+            marks.push(Mark { id: "", t0: t, t1: t, boxNorm: [0.0,0.0,1.0,1.0], shape: "flag", description: "Look here" })
+        }
+    }
+    marks.sort_by { a, b => a.t0.cmp(b.t0) }
+    for i in 0..marks.len() { marks[i].id = "m${i+1}" }
+    marks
+}
+
+pub fn describe(e: Event) -> str {
+    let verb = match e.kind {
+        "click" => "Click",
+        "drag" => "Drag",
+        "scroll" => "Scroll",
+        "key" => "Shortcut ${e.shortcut}",
+        "app_change" => "Switch to ${e.app}",
+        "app_event" => "App event",
+        _ => "Point",
+    }
+    if e.label.is_empty() { verb } else { "$verb · ${e.label}" }
+}
+
+priv struct Candidate {
+    t: u64
+    rank: u64
+    reason: str
+    description: str
+}
+
+pub fn budget(ms: u64) -> u64 {
+    std.num.clamp(5 + ms / 20000, 6, 12)
+}
+
+priv fn candidates(c: Capture, marks: Vec<Mark>) -> Vec<Candidate> {
+    let pool: Vec<Candidate> = []
+    let end = c.durationMs - std.num.min(60, c.durationMs / 4)
+    for m in marks {
+        pool.push(Candidate { t: std.num.min(m.t1, end), rank: 100, reason: "mark", description: "" })
+    }
+    for e in c.events {
+        if e.t > end { continue }
+        let click = e.kind == "click" || e.kind == "drag"
+        let t = std.num.min(end, std.num.max(e.t, std.num.min(e.t1, end)) + 240)
+        pool.push(Candidate { t: t, rank: if click { 80 } else { 43 }, reason: if click { "click" } else { "scene_change" }, description: describe(e) })
+    }
+    for s in c.strokes {
+        if s.laser { pool.push(Candidate { t: std.num.min(s.t1,end), rank: 76, reason: "laser", description: "Laser pointer" }) }
+    }
+    for w in c.transcript.words {
+        let word = std.text.lower(w.text).replace(",", "").replace(".", "").trim()
+        if word == "here" || word == "now" || word == "watch" || word == "look" {
+            pool.push(Candidate { t: std.num.min(w.t1,end), rank: 60, reason: "speech", description: "Spoken cue" })
+        }
+    }
+    for t in c.scenes {
+        if t <= end { pool.push(Candidate { t: t, rank: 55, reason: "scene_change", description: "Screen changed" }) }
+    }
+    pool.push(Candidate { t: std.num.min(end, 100), rank: 50, reason: "initial", description: "Starting view" })
+    if end > 1500 { pool.push(Candidate { t: end, rank: 51, reason: "scene_change", description: "Final view" }) }
+    pool
+}
+
+// Rank by evidence, then spread high-value frames across the recording.
+// A short refractory period prevents several frames of the same click.
+priv fn choose(c: Capture, marks: Vec<Mark>) -> Vec<Candidate> {
+    let pool = candidates(c, marks)
+    let chosen: Vec<Candidate> = []
+    let gap = std.num.clamp(c.durationMs / 15, 250, 1200)
+    while chosen.len() < budget(c.durationMs) {
+        let best = pool.len()
+        let score: u64 = 0
+        for i in 0..pool.len() {
+            let p = pool[i]
+            let nearest = c.durationMs + 1
+            for f in chosen { nearest = std.num.min(nearest, distance(p.t, f.t)) }
+            if !chosen.is_empty() && nearest < gap { continue }
+            let value = p.rank * 1000 + std.num.min(nearest / 10, 999)
+            if value > score {
+                score = value
+                best = i
+            }
+        }
+        if best == pool.len() { break }
+        chosen.push(pool[best].clone())
+    }
+    chosen.sort_by { a,b => a.t.cmp(b.t) }
+    chosen
+}
+
+pub fn nearest(frames: Vec<Frame>, t: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..frames.len() {
+        if distance(t,frames[i].t) < distance(t,frames[n].t) { n = i }
+    }
+    n
+}
+
+pub fn build(r: Request) -> ResultData {
+    let c = r.capture
+    let marks = annotations(c)
+    let frames: Vec<Frame> = []
+    for f in choose(c, marks) {
+        let n = frames.len() + 1
+        frames.push(Frame { t: f.t, index: n, reason: f.reason.clone(), file: "frames/frame-${two(n)}.png", event: f.description.clone() })
+    }
+    for m in mut marks {
+        let i = nearest(frames, m.t1)
+        m.frame = frames[i].file.clone()
+        frames[i].event.push(" ✎${m.id} ${m.description}")
+    }
+    let chunks = if c.transcript.words.is_empty() { c.transcript.segments.clone() } else { c.transcript.words.clone() }
+    for w in chunks {
+        let i = nearest(frames, w.t0 / 2 + w.t1 / 2)
+        if !frames[i].said.is_empty() { frames[i].said.push(" ") }
+        frames[i].said.push(w.text)
+    }
+    if chunks.is_empty() { frames[0].said = c.transcript.text.clone() }
+    for i in 0..frames.len() {
+        let rect = focus(r, frames, marks, i)
+        frames[i].crop = rect
+        frames[i].event = frames[i].event.trim()
+    }
+    ResultData { keyframes: frames, marks: marks }
+}
+
+test "frame budget" {
+    assert budget(0) == 6
+    assert budget(39999) == 6
+    assert budget(40000) == 7
+    assert budget(140000) == 12
+    assert budget(900000) == 12
+}

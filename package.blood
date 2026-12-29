@@ -1,0 +1,6 @@
+Package {
+    name: "cueframe"
+    version: "0.1.0"
+    entry: "cueframe.main"
+    ffi: Ffi { symbols: ["cue_run"] }
+}

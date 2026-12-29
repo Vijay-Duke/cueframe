@@ -1,0 +1,92 @@
+namespace cueframe
+
+@derive(std.Json)
+pub struct Touch {
+    id: i64
+    phase: str
+    x: f64
+    y: f64
+    t: f64
+    label: str = ""
+}
+
+@derive(std.Json)
+pub struct Drawing {
+    t0: f64
+    t1: f64
+    points: Vec<Vec<f64>> = []
+}
+
+@derive(std.Json)
+pub struct PhoneEvent {
+    t: f64
+    label: str
+}
+
+@derive(std.Json)
+pub struct Timeline {
+    width: u64 = 1
+    height: u64 = 1
+    touches: Vec<Touch> = []
+    strokes: Vec<Drawing> = []
+    events: Vec<PhoneEvent> = []
+    markers: Vec<f64> = []
+}
+
+priv fn ms(t: f64) -> u64 {
+    (std.num.clamp(t,0.0,86400.0)*1000.0 + 0.5).to_u64()
+}
+
+priv fn normalize(v: f64, dimension: u64) -> f64 {
+    std.num.clamp(v/std.num.max(1,dimension).to_f64(),0.0,1.0)
+}
+
+pub fn phone(p: Timeline) -> ResultData {
+    let events: Vec<Event> = []
+    let strokes: Vec<Stroke> = []
+    let flags: Vec<u64> = []
+    for marker in p.markers { flags.push(ms(marker)) }
+    for e in p.events { events.push(Event { t: ms(e.t), kind: "app_event", label: e.label.clone() }) }
+    for d in p.strokes {
+        let pts: Vec<i64> = []
+        for point in d.points {
+            if point.len() != 3 { continue }
+            pts.push((normalize(point[0],p.width)*10000.0).to_i64())
+            pts.push((normalize(point[1],p.height)*10000.0).to_i64())
+            pts.push((std.num.max(ms(d.t0),ms(point[2]))-ms(d.t0)).to_i64())
+        }
+        if !pts.is_empty() { strokes.push(Stroke { t0: ms(d.t0), t1: ms(d.t1), pts: pts }) }
+    }
+    let open: Map<i64, Touch> = Map.new()
+    for touch in p.touches {
+        if touch.phase == "down" {
+            open.insert(touch.id,touch.clone())
+        } else if touch.phase == "up" || touch.phase == "cancel" {
+            let start = open.remove(touch.id) ?? touch.clone()
+            let x = normalize(start.x,p.width)
+            let y = normalize(start.y,p.height)
+            let dx = touch.x - start.x
+            let dy = touch.y - start.y
+            let label = if start.label.is_empty() { touch.label.clone() } else { start.label.clone() }
+            if dx*dx+dy*dy < 144.0 && ms(touch.t) < ms(start.t)+420 {
+                events.push(Event { kind: "click", t: ms(start.t), x: x, y: y, label: label })
+            } else {
+                events.push(Event { kind: "drag", t: ms(start.t), t1: ms(touch.t), x0: x, y0: y,
+                    x1: normalize(touch.x,p.width),y1: normalize(touch.y,p.height), label: label })
+            }
+        }
+    }
+    events.sort_by { a,b => a.t.cmp(b.t) }
+    ResultData { events: events, strokes: strokes, times: flags }
+}
+
+test "overlapping touches keep their identities" {
+    let p = phone(Timeline { width: 200,height: 500, touches: [
+        Touch { id: 1, t: 0.1, phase: "down", x: 100.0, y: 100.0 },
+        Touch { id: 2, t: 0.2, phase: "down", x: 200.0, y: 100.0 },
+        Touch { id: 2, t: 0.3, phase: "up", x: 200.0, y: 100.0 },
+        Touch { id: 1, t: 0.9, phase: "up", x: 75.0, y: 800.0 }
+    ] })
+    assert p.events[0].kind == "drag" && p.events[0].x0 == 0.5 && p.events[0].y1 == 1.0
+    assert p.events[1].kind == "click" && p.events[1].x == 1.0
+}
