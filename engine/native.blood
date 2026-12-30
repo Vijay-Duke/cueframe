@@ -78,6 +78,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
         if status!=(.Code {code:0}) {return bad("Cannot capture the desktop. Check FFmpeg and input device.")}
         if args[0]=="screenshot" {return after_capture(still_bundle(dir),args)}
         let options:Vec<str> = ["recover",dir.clone()]
+        if !device.is_empty() {options.push("--transcribe")}
         for a in args {options.push(a.clone())}
         return after_capture(create_bundle(dir,options),args)
     }
@@ -91,8 +92,8 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     if targets>1 {return bad("Choose a single recording target")}
     if !fresh(root) { return bad("Choose a new bundle destination") }
     let input:Vec<str> = [args[0].clone(),fullpath(root),"--ms","$ms"]
-    for name in ["--area","--silent","--iphone","--labels","--mirror-preview","--recent","--duck","--switch"] { if args.contains(name) { input.push(name.clone()) } }
-    for name in ["--window","--mic","--stop-file","--display","--device","--control"] {
+    for name in ["--area","--silent","--no-transcribe","--live","--iphone","--labels","--mirror-preview","--recent","--duck","--switch"] { if args.contains(name) { input.push(name.clone()) } }
+    for name in ["--duck-level","--window","--mic","--stop-file","--display","--device","--control"] {
         if args.contains(name) {
             input.push(name.clone())
             let value = flag(args,name) ?? ""
@@ -111,10 +112,10 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
             std.sys.Fs.rename(root,std.path.join(dir,"cancelled-${unique()}")) ?? return bad("Cancelled")
             if args.contains("--switch") && (choice=="--area" || choice=="--window" || choice=="--screen" || choice=="--iphone") {
                 let next:Vec<str> = ["record","--out",root.clone(),"--duration","${ms}ms"]
-                for item in ["--silent","--duck","--labels","--ocr","--clipboard","--auto-send","--no-transcribe","--hex"] {
+                for item in ["--silent","--live","--duck","--labels","--ocr","--clipboard","--auto-send","--no-transcribe","--hex"] {
                     if args.contains(item) {next.push(item.clone())}
                 }
-                for item in ["--mic","--stop-file","--after","--command"] {
+                for item in ["--duck-level","--mic","--stop-file","--after","--command"] {
                     if flag(args,item) is .Some(value) {next.push(item.clone());next.push(value.clone())}
                 }
                 if choice!="--screen" {next.push(choice.clone())}

@@ -1,5 +1,19 @@
 namespace apple
 
+extern service Scroll {
+    @objc_block("repeatable") fn wheel(f:u64 -> ()) -> objc.ObjcBlock<fn(u64) -> ()>
+    fn observe(id:u64,selector:u64,mask:u64,block:objc.ObjcBlock<fn(u64) -> ()>) -> u64 = "objc_msgSend"
+}
+pub fn duck_level(args:Vec<str>) -> f32 {
+    let value=std.num.parse_u64(flag(args,"--duck-level")) ?? 20
+    std.num.min(value,100).to_f32()/100.0
+}
+test "duck percent has safe defaults" {
+    assert duck_level([])==0.2
+    assert duck_level(["--duck-level","0"])==0.0
+    assert duck_level(["--duck-level","120"])==1.0
+}
+
 priv fn stroke_end(mut log:Log,mut line:Stroke,t:u64) {
     if line.pts.len()>=6 {
         line.t1=t
@@ -7,7 +21,7 @@ priv fn stroke_end(mut log:Log,mut line:Stroke,t:u64) {
     }
     line.pts.clear()
 }
-pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f64) -> bool needs {Cocoa,System,std.sys.Clock,std.sys.Fs} {
+pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f64) -> bool needs {Cocoa,System,Scroll,objc.BlockRuntime,std.sys.Clock,std.sys.Fs} {
     let limit = std.num.parse_u64(flag(args,"--ms")) ?? 5000
     let hud=overlay(rect)
     defer clear(hud)
@@ -15,9 +29,17 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
     let targets=if args.contains("--switch") {switcher(hud.bar)} else {0}
     defer set(targets,c"orderOut:",0)
     let showing=targets!=0
-    let (device,level)=if args.contains("--duck") {dim()} else {(0u32,0.0f32)}
-    defer restore(device,level)
+    let floor=duck_level(args)
+    let (device,level)=if args.contains("--duck") {dim(floor)} else {(0u32,0.0f32)}
+    defer restore(device,level,floor)
     let labels=args.contains("--labels")
+    let queue=msg(cls(c"NSMutableArray"),c"new")
+    let cb=Scroll.wheel { event =>
+        if msg(queue,c"count")<256 {set(queue,c"addObject:",event)}
+    }
+    defer objc.block_release(move cb)
+    let observer=Scroll.observe(cls(c"NSEvent"),sel(c"addGlobalMonitorForEventsMatchingMask:handler:"),4194304,cb)
+    defer {if observer!=0 {set(cls(c"NSEvent"),c"removeMonitor:",observer)}}
     let scroll=System.counter(0,22)
     let tick:u64=0
     let windows:u64=0
@@ -87,8 +109,16 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
                 sample=now+100
             }
             let count=System.counter(0,22)
-            if scroll!=count {
-                log.events.push(Event {kind:"scroll",x:x,y:y,t:now})
+            if scroll!=count || msg(queue,c"count")>0 {
+                let dx=0.0
+                let dy=0.0
+                for i in 0..msg(queue,c"count") {
+                    let event=at(queue,i)
+                    dx+=Cocoa.double(event,sel(c"scrollingDeltaX"))
+                    dy+=Cocoa.double(event,sel(c"scrollingDeltaY"))
+                }
+                let _=msg(queue,c"removeAllObjects")
+                log.events.push(Event {kind:"scroll",x:x,y:y,t:now,dx:dx,dy:dy})
                 scroll=count
             }
             let held = Cocoa.down(0,0) || Cocoa.down(0,1)
@@ -125,7 +155,7 @@ pub fn monitor(mut log:Log,rect:objc.CgRect,args:Vec<str>,checkpoint:str,scale:f
                     line.pts.push((now-line.t0).to_i64())
                 }
             } else { stroke_end(mut log,mut line,now) }
-        } else { mouse_down=false;stroke_end(mut log,mut line,now) }
+        } else { let _=msg(queue,c"removeAllObjects");scroll=System.counter(0,22);mouse_down=false;stroke_end(mut log,mut line,now) }
         if now-last>=2000 {
             last=now
             std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return false

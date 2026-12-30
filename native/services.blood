@@ -13,9 +13,9 @@ extern service Services {
 }
 
 @derive(std.Json)
-priv struct Word { text:str, t0:u64, t1:u64 }
+pub struct Word { text:str, t0:u64, t1:u64 }
 @derive(std.Json)
-priv struct Speech { text:str, source:str = "Apple Speech", segments:Vec<Word> = [] }
+pub struct Speech { text:str="", source:str = "none", segments:Vec<Word> = [],words:Vec<Word> = [] }
 
 priv fn speak(args:Vec<str>) -> u8 needs {Cocoa,Services,Bridge,objc.BlockRuntime,std.sys.Stdio} {
     let api = cls(c"SFSpeechRecognizer")
@@ -51,7 +51,11 @@ priv fn speak(args:Vec<str>) -> u8 needs {Cocoa,Services,Bridge,objc.BlockRuntim
     for _i in 0..24 { if await_result(sem) { break } }
     let result = msg(output,c"firstObject")
     if result==0 { let _ = msg(task,c"cancel");return 5 }
-    let transcript = Speech {text:string(msg(result,c"formattedString"))}
+    std.sys.Stdio.write_out(std.json.encode(transcription(result))) ?? return 6
+    0
+}
+pub fn transcription(result:u64) -> Speech needs {Cocoa} {
+    let transcript = Speech {source:"Apple Speech",text:string(msg(result,c"formattedString"))}
     let parts = msg(result,c"segments")
     for i in 0..msg(parts,c"count") {
         let word = at(parts,i)
@@ -59,8 +63,7 @@ priv fn speak(args:Vec<str>) -> u8 needs {Cocoa,Services,Bridge,objc.BlockRuntim
         let end = start+Cocoa.double(word,sel(c"duration"))
         transcript.segments.push(Word {text:string(msg(word,c"substring")),t0:(start*1000.0).to_u64(),t1:(end*1000.0).to_u64()})
     }
-    std.sys.Stdio.write_out(std.json.encode(transcript)) ?? return 6
-    0
+    transcript
 }
 
 pub fn devices(video:bool) -> Vec<str> needs {Cocoa} {

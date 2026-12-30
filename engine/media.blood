@@ -231,9 +231,10 @@ pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,st
         doc.destination = .None
     }
     if op != "demo" && doc.scenes.is_empty() { doc.scenes = scene_times(fullpath(src),info.length) }
-    if info.sound && !args.contains("--no-transcribe") {
-        if args.contains("--parakeet") || args.contains("--hex") || args.contains("--command") || args.contains("--transcribe") || std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_some() {
-            let _ = transcribe(dst,mut doc,args)
+    if info.sound {
+        if !(recover && doc.transcript.source=="Apple Speech live" && !doc.transcript.words.is_empty()) && !args.contains("--no-transcribe") && (args.contains("--parakeet") || args.contains("--hex") || args.contains("--command") || args.contains("--transcribe") || std.sys.Env.var("CUEFRAME_TRANSCRIBER").is_some()) {
+            let result=transcribe(dst,mut doc,args)
+            if !result.error.is_empty() && (args.contains("--command") || args.contains("--parakeet") || args.contains("--hex")) {return result}
         }
         let audio = std.path.join(dst,"audio.wav")
         if !exists(audio) && ff(["-i",fullpath(src),"-vn","-ac","1","-ar","16000",fullpath(audio)],"") { doc.audio = "audio.wav" }

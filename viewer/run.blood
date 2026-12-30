@@ -36,6 +36,8 @@ priv fn change(mut s:Review,name:str) {
                 "compress" => s.prefs.compress=!s.prefs.compress,
                 "more" => s.prefs.margin=std.num.min(50,s.prefs.margin+2),
                 "less" => s.prefs.margin=s.prefs.margin-std.num.min(2,s.prefs.margin),
+                "live" => s.prefs.live=!s.prefs.live,
+                "level" => s.prefs.duck_level=(s.prefs.duck_level%110+10)%110,
                 "duck" => s.prefs.duck=!s.prefs.duck,
                 "days" => s.prefs.days=if s.prefs.days==0 {7} else if s.prefs.days==7 {30} else {0},
                 _ => return,
@@ -194,7 +196,7 @@ pub fn main() -> u8 {
                             if sh.clipboard_write(brief_text(s)) {
                                 let cmd=std.sys.command(cueframe.sibling("cueframe-win"))
                                 cmd.args=["attach",out.clone()]
-                                if (try std.sys.Process.run(cmd)).is_ok() {"copied"} else {"text"}
+                                if (try std.sys.Process.run_status(cmd)) is .Ok(output) && output.status==(.Code {code:0}) {"copied"} else {"text"}
                             } else {""}
                         } else {pick(["clipboard",brief_text(s),out])}
                         cueframe.discard(folder)

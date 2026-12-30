@@ -81,6 +81,9 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
         if completion==0 {return 5}
         set(completion,c"recordingOutputDidFinishRecording:",0)
         if !await_result(sem) {return 5}
+        let listener=sample_listener(0)
+        if listener==0 {return 5}
+        let _=Cocoa.three(listener,sel(c"stream:didOutputSampleBuffer:ofType:"),0,0,2)
         let started=Bridge.semaphore(0)
         let writer=phone_delegate(started,sem,errors)
         if writer==0 {return 5}

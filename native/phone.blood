@@ -60,7 +60,7 @@ priv fn isolate(output:u64,mic:u64) -> bool needs {Cocoa,Phone} {
     picture && (mic==0 || narration)
 }
 
-pub fn raw_phone(session:u64,rect:objc.CgRect,args:Vec<str>,mut log:Log,checkpoint:str) -> u8 needs {Phone,Cocoa,Permissions,Bridge,Tray,System,objc.BlockRuntime,std.sys.Fs,std.sys.Clock,std.sys.Stdio} {
+pub fn raw_phone(session:u64,rect:objc.CgRect,args:Vec<str>,mut log:Log,checkpoint:str) -> u8 needs {Scroll,Phone,Cocoa,Permissions,Bridge,Tray,System,objc.BlockRuntime,std.sys.Fs,std.sys.Clock,std.sys.Stdio} {
     let mic:u64=0
     if !args.contains("--silent") {
         if !input_access() {return 6}

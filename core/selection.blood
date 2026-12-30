@@ -59,7 +59,7 @@ pub fn describe(e: Event) -> str {
     let verb = match e.kind {
         "click" => "Click",
         "drag" => "Drag",
-        "scroll" => "Scroll",
+        "scroll" => if e.dx==0.0 && e.dy==0.0 {"Scroll"} else {"Scroll (Δx ${e.dx}, Δy ${e.dy})"},
         "key" => "Shortcut ${e.shortcut}",
         "app_change" => "Switch to ${e.app}",
         "app_event" => "App event",

@@ -21,6 +21,8 @@ pub struct Event {
     y0:f64 = 0.0
     x1:f64 = 0.0
     y1:f64 = 0.0
+    dx:f64 = 0.0
+    dy:f64 = 0.0
     label:str = ""
 }
 @derive(std.Json)
@@ -31,6 +33,7 @@ pub struct Target {
 }
 @derive(std.Json)
 pub struct Log {
+    transcript:Speech = Speech {}
     video:str = "recording.mp4"
     durationMs:u64 = 0
     target:Target = Target {}
@@ -101,7 +104,7 @@ pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
     objc.CgRect.new(r.origin.x,main.size.height-r.origin.y-r.size.height,r.size.width,r.size.height)
 }
 
-pub fn capture(args:Vec<str>) -> u8 needs {Phone,Cocoa,Tray,Services,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
+pub fn capture(args:Vec<str>) -> u8 needs {Scroll,Phone,Cocoa,Tray,Services,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
     let phone=args.contains("--iphone")
     let (session,phone_id)=if phone { mirror(flag(args,"--device")) } else {(0u64,0u64)}
     if phone && phone_id==0 {std.sys.Stdio.eprintln("No matching unlocked iOS device");return 2}
@@ -214,9 +217,11 @@ pub fn capture(args:Vec<str>) -> u8 needs {Phone,Cocoa,Tray,Services,Permissions
     let stream = Cocoa.three(msg(cls(c"SCStream"),c"alloc"),sel(c"initWithFilter:configuration:delegate:"),filter,config,0)
     if Cocoa.pair(stream,sel(c"addRecordingOutput:error:"),output,0)&1==0 { return 7 }
     std.sys.Fs.write_atomic(checkpoint,std.json.encode(log)) ?? return 8
+    let speech=if streaming(args) {start_speech(stream)} else {StreamSpeech {}}
     if !control(stream,true) { return 9 }
     let success = monitor(mut log,rect,args,checkpoint,scale)
     if !control(stream,false) { return 10 }
+    stop_speech(stream,speech,mut log,success)
     let finished=await_result(sem)
     if !success { return 11 }
     if msg(errors,c"count")!=0 {

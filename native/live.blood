@@ -1,0 +1,77 @@
+namespace apple
+
+@derive(Copy)
+pub struct StreamSpeech {
+    listener:u64=0
+    request:u64=0
+    task:u64=0
+    result:u64=0
+    ended:u64=0
+}
+
+// Consume exactly the microphone buffers already being recorded. A second
+// audio engine would select the wrong device and drift from the video.
+pub fn sample_listener(req:u64) -> u64 needs {Cocoa,Phone,Tray,objc.BlockRuntime} {
+    let owner=Tray.new_class(cls(c"NSObject"),c"CueframeMicrophoneSamples",0)
+    if owner==0 {return 0}
+    let sample=Phone.ready { _owner,_stream,buffer,kind =>
+        if kind==2 && buffer!=0 {set(req,c"appendAudioSampleBuffer:",buffer)}
+    }
+    defer objc.block_release(move sample)
+    if !Tray.add(owner,sel(c"stream:didOutputSampleBuffer:ofType:"),Phone.begin(sample),c"v@:@@q") {return 0}
+    Tray.register_class(owner)
+    msg(owner,c"new")
+}
+
+pub fn start_speech(stream:u64) -> StreamSpeech needs {Cocoa,Phone,Tray,Services,Bridge,objc.BlockRuntime} {
+    let api=cls(c"SFSpeechRecognizer")
+    if msg(api,c"authorizationStatus")==0 {
+        let sem=Bridge.semaphore(0)
+        let ask=Bridge.finish { _status => let _=Bridge.signal(sem) }
+        defer objc.once_block_release(move ask)
+        Bridge.control(api,sel(c"requestAuthorization:"),ask)
+        if !await_result(sem) {return StreamSpeech {}}
+    }
+    let speech=msg(api,c"new")
+    if msg(api,c"authorizationStatus")!=3 || msg(speech,c"supportsOnDeviceRecognition")&1==0 {return StreamSpeech {}}
+    let req=msg(cls(c"SFSpeechAudioBufferRecognitionRequest"),c"new")
+    set(req,c"setRequiresOnDeviceRecognition:",1)
+    set(req,c"setShouldReportPartialResults:",0)
+    let listener=sample_listener(req)
+    if listener==0 || Cocoa.four(stream,sel(c"addStreamOutput:type:sampleHandlerQueue:error:"),listener,2,0,0)&1==0 {return StreamSpeech {}}
+    let end=Bridge.semaphore(0)
+    let result=msg(cls(c"NSMutableArray"),c"new")
+    let completion=Services.results { value,error =>
+        if msg(value,c"isFinal")&1==1 {
+            set(result,c"addObject:",msg(value,c"bestTranscription"))
+            let _=Bridge.signal(end)
+        } else if error!=0 {let _=Bridge.signal(end)}
+    }
+    defer objc.block_release(move completion)
+    let task=Services.recognize(speech,sel(c"recognitionTaskWithRequest:resultHandler:"),req,completion)
+    StreamSpeech {listener:listener,request:req,task:task,result:result,ended:end}
+}
+
+pub fn stop_speech(stream:u64,live:StreamSpeech,mut log:Log,keep:bool) needs {Cocoa,Bridge} {
+    if live.listener==0 {return}
+    let _=Cocoa.three(stream,sel(c"removeStreamOutput:type:error:"),live.listener,2,0)
+    let _=msg(live.request,c"endAudio")
+    if !keep || live.task==0 || !await_result(live.ended) {let _=msg(live.task,c"cancel");return}
+    let value=msg(live.result,c"firstObject")
+    if value==0 {return}
+    let words=transcription(value)
+    if words.segments.is_empty() {return}
+    words.source="Apple Speech live"
+    words.words=words.segments.clone()
+    log.transcript=words
+}
+
+pub fn streaming(args:Vec<str>) -> bool {
+    args.contains("--live") && !args.contains("--silent") && !args.contains("--no-transcribe")
+}
+test "silent and disabled recording never start streaming" {
+    assert streaming(["--live"])
+    assert !streaming(["--live","--silent"])
+    assert !streaming(["--live","--no-transcribe"])
+}
+

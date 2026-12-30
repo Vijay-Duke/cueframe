@@ -3,10 +3,19 @@ namespace cueframe
 priv fn models() -> str needs {std.sys.Env} {
     std.sys.Env.var("CUEFRAME_MODEL_DIR") ?? std.path.join(home(),"Library/Application Support/Cueframe/Speech")
 }
-priv fn engine_dir() -> str {"sherpa-onnx-v2.0.4-osx-arm64-shared"}
+priv fn engine_dir() -> str {
+    let suffix=if std.os.target_os()==1 {"osx-arm64-shared"} else if std.os.target_os()==2 {"win-x64-shared-MD-MinSizeRel-no-tts"} else if std.os.host_arch_raw()==.Some(.Aarch64) {"linux-aarch64-shared-cpu"} else {"linux-x64-shared"}
+    "sherpa-onnx-v2.0.4-$suffix"
+}
+priv fn checksum() -> str {
+    if std.os.target_os()==2 {return "ea2b0073475b8d410564e7ba42d56cfa5b64d2c023316335ca8515070ce2f9de"}
+    if std.os.target_os()==1 {return "c90764fa60b1a9df34e67e2770a41d1f55e7e412c0f8a38cf43415b5ab8e028e"}
+    if std.os.host_arch_raw()==.Some(.Aarch64) {"e17a7c8a8871863f7d6ea5521d33b1ac9700dbf5ee131772834fbe17a1eced4e"}
+    else {"941e4d2617bd6cc7a57c0b5db13d1066cecaf1972c500e885bbfd754d441f4d0"}
+}
 priv fn model_dir() -> str {"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"}
 priv fn recognizer() -> str needs {std.sys.Env} {
-    std.sys.Env.var("CUEFRAME_SHERPA") ?? std.path.join(models(),"${engine_dir()}/bin/sherpa-onnx-offline")
+    std.sys.Env.var("CUEFRAME_SHERPA") ?? std.path.join(models(),"${engine_dir()}/bin/sherpa-onnx-offline${if std.os.target_os()==2 {".exe"} else {""}}")
 }
 pub fn ready() -> bool needs {std.sys.Env,std.sys.Fs} {
     file(recognizer()) && file(std.path.join(models(),"${model_dir()}/tokens.txt")) && file(std.path.join(models(),"${model_dir()}/model.int8.onnx"))
@@ -18,22 +27,21 @@ priv fn install_asset(a:Asset,dir:str) -> bool needs {std.sys.Fs,std.sys.Process
     if directory(target) {return true}
     let archive=std.path.join(dir,"$name.tar.bz2")
     let url="https://github.com/k2-fsa/sherpa-onnx/releases/download/$tag/$name.tar.bz2"
-    if tool("/usr/bin/curl",["-q","-fsSL","--proto","=https","--proto-redir","=https","--max-filesize","120000000","--retry","2","-o",archive.clone(),url],"").is_none() {return false}
+    if tool(if std.os.target_os()==2 {"curl.exe"} else {"/usr/bin/curl"},["-q","-fsSL","--proto","=https","--proto-redir","=https","--max-filesize","120000000","--retry","2","-o",archive.clone(),url],"").is_none() {return false}
     let raw=std.sys.Fs.read(archive) ?? return false
     if std.enc.hex_str(std.crypto.sha256(raw))!=digest {return false}
-    if tool("/usr/bin/tar",["-xjf",archive.clone()],dir).is_none() {return false}
+    if tool(if std.os.target_os()==2 {"tar.exe"} else {"/usr/bin/tar"},["-xjf",archive.clone()],dir).is_none() {return false}
     std.sys.Fs.rename(std.path.join(dir,name),target) ?? return false
     true
 }
 pub fn model_command(args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Clock} {
     if ready() {return done("Parakeet 110M English is ready")}
     if !args.contains("--install") {return done("Install local English recognition with speech-model --parakeet --install (137 MB)")}
-    if std.os.target_os()!=1 {return bad("Set CUEFRAME_SHERPA and CUEFRAME_MODEL_DIR for this platform")}
     std.sys.Fs.make_dir_all(models()) ?? return bad("Cannot create model folder")
     let dir=std.path.join(models(),"staging-${unique()}")
     if !fresh(dir) {return bad("Cannot stage model files")}
     defer discard(dir)
-    if !install_asset(Asset {name:engine_dir(),tag:"v2.0.4",digest:"c90764fa60b1a9df34e67e2770a41d1f55e7e412c0f8a38cf43415b5ab8e028e"},dir) ||
+    if !install_asset(Asset {name:engine_dir(),tag:"v2.0.4",digest:checksum()},dir) ||
        !install_asset(Asset {name:model_dir(),tag:"asr-models",digest:"17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b"},dir) || !ready() {return bad("Could not download or verify speech assets")}
     done("Parakeet 110M English is ready")
 }

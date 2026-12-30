@@ -67,26 +67,26 @@ pub fn snapshot(r:objc.CgRect,t:u64,scale:f64) -> Snapshot needs {Cocoa,System} 
     result
 }
 
-pub fn dim() -> (u32,f32) needs {Cocoa,System} {
+pub fn dim(floor:f32) -> (u32,f32) needs {Cocoa,System} {
     let id:u32=0
     let size:u32=4
     let original:f32=0.0
     let key=Property {selector:0x766d7663,scope:0x6f757470}
     if System.default_device(1,Property {selector:0x644f7574},0,0,mut size,mut id)!=0 ||
-        System.volume(id,key,0,0,mut size,mut original)!=0 || original<=0.2 { return (0,0.0) }
+        System.volume(id,key,0,0,mut size,mut original)!=0 || original<=floor { return (0,0.0) }
     for i in 1..11 {
-        let v=original-(original-0.2)*i.to_f32()/10.0
+        let v=original-(original-floor)*i.to_f32()/10.0
         if System.adjust(id,key,0,0,4,mut v)!=0 {break}
         pause(12.0)
     }
     (id,original)
 }
-pub fn restore(device:u32,level:f32) needs {Cocoa,System} {
+pub fn restore(device:u32,level:f32,floor:f32) needs {Cocoa,System} {
     if device==0 {return}
     let key=Property {selector:0x766d7663,scope:0x6f757470}
     let size:u32=4
     let current:f32=0.0
-    if System.volume(device,key,0,0,mut size,mut current)!=0 || (current-0.2).abs()>0.02 {return}
+    if System.volume(device,key,0,0,mut size,mut current)!=0 || (current-floor).abs()>0.02 {return}
     for i in 1..11 {
         let v=current+(level-current)*i.to_f32()/10.0
         let _=System.adjust(device,key,0,0,4,mut v)
