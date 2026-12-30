@@ -15,10 +15,10 @@ extern service Desktop {
     fn scale() -> i32 = "SetProcessDPIAware"
 }
 @derive(std.Json)
-pub struct Stroke {t0:u64=0,t1:u64=0,pts:Vec<i64> = [],pin:u64=0}
+pub struct Stroke {t0:u64=0,t1:u64=0,pts:Vec<i64> = [],pin:u64=0,on:str=""}
 @derive(std.Json)
 pub struct Click {
-    kind:str="click",t:u64=0,t1:u64=0,x:f64=0.0,y:f64=0.0,x0:f64=0.0,y0:f64=0.0,x1:f64=0.0,y1:f64=0.0
+    kind:str="click",label:str="",t:u64=0,t1:u64=0,x:f64=0.0,y:f64=0.0,x0:f64=0.0,y0:f64=0.0,x1:f64=0.0,y1:f64=0.0
 }
 @derive(std.Json)
 pub struct Surface {bounds:Vec<i64>,frontmost:bool=true}
@@ -44,6 +44,7 @@ priv fn finish(mut log:Log,mut s:Stroke,t:u64) {
 priv fn record(args:Vec<str>) -> u8 needs {Graphics,Desktop,Shell,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let _=Desktop.scale()
     let mode=args.get_cloned(4) ?? "display"
+    let labels=args.contains("--labels")
     let still=args.contains("--still")
     let seconds=std.num.parse_u64(args[1]) ?? return 1
     if seconds<2 || seconds>7200 {return 1}
@@ -139,11 +140,14 @@ priv fn record(args:Vec<str>) -> u8 needs {Graphics,Desktop,Shell,std.sys.Fs,std
                 save=t+2000
             }
             let down=Desktop.held(1)<0 || Desktop.held(2)<0
-            if down && !held {click=Click {t:t,x:x,y:y}}
+            if down && !held {
+                click=Click {t:t,x:x,y:y}
+                if labels {click.label=control_label(p,rect)}
+            }
             if held && !down {
                 if shift {
                     pin+=1
-                    log.strokes.push(Stroke {t0:click.t,t1:t,pin:pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
+                    log.strokes.push(Stroke {t0:click.t,t1:t,pin:pin,on:click.label.clone(),pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
                     line.pts.clear()
                 } else {
                     if (x-click.x).abs()+(y-click.y).abs()>0.015 {
@@ -162,7 +166,8 @@ priv fn record(args:Vec<str>) -> u8 needs {Graphics,Desktop,Shell,std.sys.Fs,std
                 let a=(x*10000.0).to_i64()
                 let b=(y*10000.0).to_i64()
                 let n=line.pts.len()
-                if n==0 {line.t0=t}
+                if n==0 {line.t0=t;line.on=""}
+                if n==3 && labels && line.on.is_empty() && (line.pts[0]!=a || line.pts[1]!=b) {line.on=control_label(p,rect)}
                 if n==0 || line.pts[n-3]!=a || line.pts[n-2]!=b {
                     if alt && n>3 {line.pts=line.pts.slice(0,3)}
                     line.pts.push(a)
@@ -182,8 +187,11 @@ priv fn record(args:Vec<str>) -> u8 needs {Graphics,Desktop,Shell,std.sys.Fs,std
     0
 }
 pub fn main() -> u8 {
-    provide {std.sys.Host,Desktop,Graphics,Shell,Tray} {
+    provide {std.Unsafe} {
+    provide {std.sys.Host,Desktop,Graphics,Shell,Tray,Access} {
         let args=std.os.args()
+        if args==["label-fixture"] {return control_fixture()}
+        if args.len()==3 && args[0]=="label" {return read_control(args)}
         if args.len()==2 && args[0]=="attach" {return if attach_png(args[1]) {0} else {1}}
         if args==["tray-check"] {return tray("test",0,true)}
         if args.len()==3 && args[0]=="tray" {return tray(args[1],(std.num.parse_u64(args[2]) ?? return 1).to_u32(),false)}
@@ -197,6 +205,7 @@ pub fn main() -> u8 {
         }
         if args.len()<3 {return 64}
         record(args)
+    }
     }
 }
 test "save only a complete stroke" {

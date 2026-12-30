@@ -260,6 +260,8 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                                 v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
                             }
                             if s.win {
+                                v.button_styled("labels",if s.prefs.labels {"UI Automation labels on"} else {"UI Automation labels off"},low,.Field("labels"))
+                                v.button_styled("ocr",if s.prefs.ocr {"Read text under marks on"} else {"Read text under marks off"},low,.Field("ocr"))
                                 v.label_styled("F8 finishes  ·  Esc cancels",sub)
                                 v.label_styled("DirectShow microphone name",sub)
                                 v.field("audioDevice","Leave blank for silent",s.prefs.device,ui.FieldSpec {style:low}) {move value => .Device(value)}

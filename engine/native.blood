@@ -66,6 +66,7 @@ pub fn native_capture(input_args:Vec<str>) -> ResultData needs {std.sys.Process,
         let mode=if input_args.contains("--area") {"region"} else if input_args.contains("--window") {"window"} else {"display"}
         let cmd=std.sys.command(helper)
         cmd.args=[fullpath(dir),"${ms/1000}",flag(input_args,"--stop-file") ?? "",device.clone(),mode]
+        if windows && input_args.contains("--labels") {cmd.args.push("--labels")}
         if input_args[0]=="screenshot" {cmd.args.push("--still")}
         let child=try {std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true})?} catch {
             e => return bad("Cannot start the capture helper at ${cmd.program} (${e.path})"),

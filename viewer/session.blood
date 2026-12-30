@@ -275,6 +275,8 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
             else if target==2 {win_args.push("--window");win_args.push("pick")}
             if s.linux && s.prefs.mic {win_args.push("--mic");win_args.push("default")}
             else if !s.prefs.device.trim().is_empty() {win_args.push("--mic");win_args.push(s.prefs.device.clone())}
+            if s.win && s.prefs.labels {win_args.push("--labels")}
+            if s.prefs.ocr {win_args.push("--ocr")}
             return win_args
         }
         if !mac { return ["record",dest,"--source","x11","--duration","15"] }

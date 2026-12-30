@@ -85,6 +85,18 @@ jobs:
       - name: Exercise disposable runner display and recording overlay
         shell: pwsh
         run: |
+          $fixture = Start-Process .\cueframe-win.exe -ArgumentList label-fixture -PassThru
+          try {
+            for ($i = 0; $i -lt 12; $i++) {
+              Start-Sleep -Milliseconds 300
+              $name = .\cueframe-win.exe label 140 100
+              if ($name -eq "Cueframe test action") { break }
+            }
+            if ($name -ne "Cueframe test action") { throw "No UI Automation label from test button" }
+            Write-Host "UI Automation found the fixture button"
+          } finally {
+            if (-not $fixture.HasExited) { $fixture.Kill() }
+          }
           .\cueframe-win.exe tray-check
           if (0 -ne $LASTEXITCODE) { throw "Tray menu or action callback failed" }
           .\cueframe-win.exe overlay-check

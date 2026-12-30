@@ -1,0 +1,78 @@
+namespace windows
+
+// Use the x64 IUIAutomation and IUIAutomationElement COM interfaces in
+// UIAutomationClient.h. Run in a separate, time-limited process so a provider
+// in a hung target application cannot stall capture.
+@repr(C)
+pub struct Guid {a:u32,b:u16,c:u16,d:u64}
+extern service Access {
+    fn init(reserved:u64,mode:u32) -> i32="CoInitializeEx"
+    fn close()="CoUninitialize"
+    fn create(class_id:Guid,outer:u64,ctx:u32,iid:Guid,mut out:u64) -> i32="CoCreateInstance"
+    fn read(mut dst:u64,src:u64,size:u64) -> u64="memcpy"
+    fn len(text:u64) -> u32="SysStringLen"
+    fn free(text:u64)="SysFreeString"
+    fn utf8(page:u32,flags:u32,src:u64,n:i32,@ptr mut out:[u8],size:i32,fallback:u64,used:u64) -> i32="WideCharToMultiByte"
+    @indirect fn release(ptr:u64,obj:u64) -> u32
+    @indirect fn at(ptr:u64,obj:u64,move p:Point,mut out:u64) -> i32
+    @indirect fn text(ptr:u64,obj:u64,mut out:u64) -> i32
+    @indirect fn password(ptr:u64,obj:u64,mut out:i32) -> i32
+}
+priv fn method(obj:u64,index:u64) -> u64 needs {Access} {
+    let table:u64=0
+    let ptr:u64=0
+    let _=Access.read(mut table,obj,8)
+    let _=Access.read(mut ptr,table+index*8,8)
+    ptr
+}
+priv fn lookup(p:Point) -> str needs {Access} {
+    if Access.init(0,0)<0 {return ""}
+    defer Access.close()
+    let api:u64=0
+    let class_id=Guid {a:0xff48dba4,b:0x60ef,c:0x4201,d:0x4e59ef3e105487aa}
+    let iid=Guid {a:0x30cbe57d,b:0xd9d0,c:0x452a,d:0xee2548acc57a13ab}
+    if Access.create(class_id,0,1,iid,mut api)<0 || api==0 {return ""}
+    defer {let _=Access.release(method(api,2),api)}
+    let node:u64=0
+    if Access.at(method(api,7),api,p,mut node)<0 || node==0 {return ""}
+    defer {let _=Access.release(method(node,2),node)}
+    let secret:i32=1
+    if Access.password(method(node,35),node,mut secret)<0 || secret!=0 {return ""}
+    let name:u64=0
+    if Access.text(method(node,23),node,mut name)<0 || name==0 {return ""}
+    defer Access.free(name)
+    let n=Access.len(name)
+    if n==0 || n>140 {return ""}
+    let bytes=Vec.filled<u8>(560,0)
+    let count=Access.utf8(65001,128,name,n.to_i32(),mut bytes,560,0,0)
+    if count<1 {return ""}
+    let value=std.text.from_utf8(bytes.slice(0,count.to_u64())) ?? return ""
+    value.replace("\r"," ").replace("\n"," ").trim()
+}
+pub fn read_control(args:Vec<str>) -> u8 needs {Access,Desktop,std.sys.Stdio} {
+    let x=std.num.parse_i64(args[1]) ?? return 1
+    let y=std.num.parse_i64(args[2]) ?? return 1
+    let _=Desktop.scale()
+    let name=lookup(Point {x:x.to_i32(),y:y.to_i32()})
+    std.sys.Stdio.write_out(name) ?? return 2
+    0
+}
+pub fn control_label(p:Point,rect:Rect) -> str needs {std.sys.Process} {
+    let cmd=std.sys.command(std.sys.Process.self_path() ?? return "")
+    cmd.args=["label","${p.x+rect.left}","${p.y+rect.top}"]
+    cmd.timeout_ns=350000000
+    let result=std.sys.Process.run(cmd) ?? return ""
+    result.stdout.trim()
+}
+pub fn control_fixture() -> u8 needs {Desktop,Graphics,std.sys.Clock} {
+    let _=Desktop.scale()
+    let window=Graphics.create(8,c"BUTTON",c"Cueframe test action",0x90000000,30,30,320,140,0,0,0,0)
+    if window==0 {return 2}
+    defer {let _=Graphics.destroy(window)}
+    let msg=Message {}
+    for _i in 0..700 {
+        while Graphics.read(mut msg,0,0,0,1)!=0 {let _=Graphics.dispatch(mut msg)}
+        std.sys.Clock.sleep(std.time.millis(15))
+    }
+    0
+}
