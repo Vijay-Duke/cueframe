@@ -85,6 +85,13 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Swap,Phone,Cocoa,Bridge,Tray,Servic
     item(menu,target,"Paste latest","paste")
     item(menu,target,"Library","library")
     item(menu,target,"Settings…","settings")
+    let glass:u64=0
+    if cls(c"NSGlassEffectView")!=0 {
+        glass=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns("Glass recording bar"),sel(c"onCommand:"),ns(""))
+        set(glass,c"setTarget:",target)
+        set(glass,c"setRepresentedObject:",ns("glass"))
+        set(glass,c"setState:",if glass_enabled() {1} else {0})
+    }
     let recent=msg(cls(c"NSMenu"),c"new")
     let row=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns("Recent captures"),0,ns(""))
     set(row,c"setSubmenu:",recent)
@@ -92,6 +99,11 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Swap,Phone,Cocoa,Bridge,Tray,Servic
     item(menu,target,"Quit Cueframe","quit")
     set(entry,c"setMenu:",menu)
     if check {
+        for style in [true,false] {
+            let bar=styled_overlay(objc.CgRect.new(70.0,90.0,540.0,300.0),style)
+            if bar.title==0 || bar.panel==0 {return 5}
+            clear(bar)
+        }
         let preview=stack([Recent {title:"Preview",path:"/tmp/cueframe-preview.png"}],target)
         if preview==0 {return 5}
         set(preview,c"orderOut:",0)
@@ -168,6 +180,14 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Swap,Phone,Cocoa,Bridge,Tray,Servic
         let op=string(msg(mailbox,c"firstObject"))
         set(mailbox,c"removeObjectAtIndex:",0)
         if op=="dismiss" {continue}
+        if op=="glass" && glass!=0 {
+            let prefs=msg(cls(c"NSUserDefaults"),c"standardUserDefaults")
+            let state:u64=if glass_enabled() {0} else {1}
+            let _=Cocoa.pair(prefs,sel(c"setBool:forKey:"),state,ns("CueframeGlass"))
+            let _=msg(prefs,c"synchronize")
+            set(glass,c"setState:",state)
+            continue
+        }
         if op=="updates" {update_settings();continue}
         if op.starts_with("url-") {
             op=op[4..op.len()].clone()

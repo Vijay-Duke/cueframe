@@ -77,6 +77,14 @@ pub fn register_keys() -> u64 needs {Bus,Gtk,std.sys.Clock} {
     let sub=Bus.listen(bus,c"org.freedesktop.portal.Desktop",c"org.freedesktop.portal.GlobalShortcuts",c"Activated",c"/org/freedesktop/portal/desktop",0,0,shortcut,0,0)
     if !request(bus,true,c"BindShortcuts","(objectpath '$session', [$list], '', {'handle_token': <'cueframe'>})") {
         Bus.stop(bus,sub)
+        // A denied BindShortcuts leaves a live session on some desktops.
+        // Release its token before a later Enable click reuses the path.
+        provide {std.mem.Arena} {
+            if (try std.ffi.CStr.from_str(session)) is .Ok(path) {
+                let reply=Bus.call(bus,c"org.freedesktop.portal.Desktop",path,c"org.freedesktop.portal.Session",c"Close",0,0,0,2500,0,0)
+                if reply!=0 {Bus.drop(reply)}
+            }
+        }
         return 0
     }
     bus

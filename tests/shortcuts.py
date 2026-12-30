@@ -26,10 +26,17 @@ def reply(sender,options,values):
     GLib.timeout_add(40,send)
     return obj
 
+class Session(dbus.service.Object):
+    @dbus.service.method("org.freedesktop.portal.Session",in_signature="",out_signature="")
+    def Close(self):
+        self.remove_from_connection()
+        Path("closed").touch()
+
 class Desktop(dbus.service.Object):
     @dbus.service.method(KEYS,in_signature="a{sv}",out_signature="o",sender_keyword="sender")
     def CreateSession(self,opts,sender=None):
         assert opts["session_handle_token"]=="cueframe"
+        self.session=Session(bus,path(sender,"session"))
         return reply(sender,opts,{"session_handle":path(sender,"session")})
 
     @dbus.service.method(KEYS,in_signature="oa(sa{sv})sa{sv}",out_signature="o",sender_keyword="sender")
@@ -37,6 +44,9 @@ class Desktop(dbus.service.Object):
         assert session==path(sender,"session")
         assert [key for key,_ in bindings]==["record","paste","quick","ink","mark"]
         assert all("preferred_trigger" in b and "description" in b for _,b in bindings)
+        if Path("deny-bind").exists():
+            Path("deny").touch()
+            return reply(sender,opts,{})
         def poll():
             if Path("trigger").exists():
                 key=Path("trigger").read_text()

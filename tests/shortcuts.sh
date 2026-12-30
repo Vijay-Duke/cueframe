@@ -16,6 +16,11 @@ wait_for() {
 wait_for ready
 panel="$base/build/cueframe-panel"
 "$panel" "$tmp/action" "$base/assets/cueframe.png" &
+touch deny-bind action.bind
+wait_for action.bound
+test "$(cat action.bound)" = 'Unavailable or denied'
+wait_for closed
+rm deny deny-bind action.bound
 touch action.bind
 wait_for action.bound
 test "$(cat action.bound)" = 'Desktop shortcuts enabled'

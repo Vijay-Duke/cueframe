@@ -22,7 +22,12 @@ pub fn floating(rect:objc.CgRect,transparent:bool) -> u64 needs {Cocoa} {
     let _=msg(panel,c"orderFrontRegardless")
     panel
 }
-pub fn overlay(r:objc.CgRect) -> Overlay needs {Cocoa} {
+pub fn glass_enabled() -> bool needs {Cocoa} {
+    let prefs=msg(cls(c"NSUserDefaults"),c"standardUserDefaults")
+    cls(c"NSGlassEffectView")!=0 && arg(prefs,c"boolForKey:",ns("CueframeGlass"))&1==1
+}
+pub fn overlay(r:objc.CgRect) -> Overlay needs {Cocoa} {styled_overlay(r,glass_enabled())}
+pub fn styled_overlay(r:objc.CgRect,glass:bool) -> Overlay needs {Cocoa} {
     let bar=objc.CgRect.new(r.origin.x+(r.size.width-314.0)/2.0,r.origin.y+12.0,314.0,38.0)
     let window=floating(r,true)
     let panel=floating(bar,false)
@@ -36,9 +41,23 @@ pub fn overlay(r:objc.CgRect) -> Overlay needs {Cocoa} {
     let _=Cocoa.real(ink,sel(c"setLineWidth:"),4.0)
     set(layer,c"addSublayer:",ink)
     let view=msg(panel,c"contentView")
-    let bg=msg(view,c"layer")
-    set(bg,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"blackColor"),c"CGColor"))
-    let _=Cocoa.real(bg,sel(c"setCornerRadius:"),19.0)
+    let workspace=msg(cls(c"NSWorkspace"),c"sharedWorkspace")
+    if glass && cls(c"NSGlassEffectView")!=0 && msg(workspace,c"accessibilityDisplayShouldReduceTransparency")&1==0 {
+        let frame=objc.CgRect.new(0.0,0.0,bar.size.width,bar.size.height)
+        let plate=Cocoa.bounds(msg(cls(c"NSGlassEffectView"),c"alloc"),sel(c"initWithFrame:"),frame)
+        set(plate,c"setAppearance:",arg(cls(c"NSAppearance"),c"appearanceNamed:",ns("NSAppearanceNameDarkAqua")))
+        let _=Cocoa.real(plate,sel(c"setCornerRadius:"),19.0)
+        let content=Cocoa.bounds(msg(cls(c"NSView"),c"alloc"),sel(c"initWithFrame:"),frame)
+        set(plate,c"setContentView:",content)
+        set(view,c"addSubview:",plate)
+        let _=msg(plate,c"release")
+        let _=msg(content,c"release")
+        view=content
+    } else {
+        let bg=msg(view,c"layer")
+        set(bg,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"blackColor"),c"CGColor"))
+        let _=Cocoa.real(bg,sel(c"setCornerRadius:"),19.0)
+    }
     let title=arg(cls(c"NSTextField"),c"labelWithString:",ns("●   Cueframe"))
     set(title,c"setTextColor:",msg(cls(c"NSColor"),c"systemMintColor"))
     let _=Cocoa.bounds(title,sel(c"setFrame:"),objc.CgRect.new(14.0,7.0,160.0,21.0))
