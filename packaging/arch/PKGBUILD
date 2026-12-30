@@ -1,5 +1,5 @@
 pkgname=cueframe-bin
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc='Capture and annotate screen feedback'
 arch=('x86_64' 'aarch64')
@@ -7,7 +7,7 @@ url='https://github.com/Vijay-Duke/cueframe'
 license=('MIT')
 depends=('ffmpeg' 'fuse2' 'fontconfig' 'libxkbcommon' 'wayland' 'libportal' 'libxi' 'libxext'
          'gtk3' 'libayatana-appindicator' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-ugly')
-optdepends=('qrencode: pairing codes' 'tesseract: text under marks' 'xdotool: X11 paste'
+optdepends=('curl: offline model download' 'bzip2: offline model extraction' 'qrencode: pairing codes' 'tesseract: text under marks' 'xdotool: X11 paste'
             'gst-plugin-pipewire: Wayland recording' 'gst-plugins-bad: AAC microphone encoding')
 source=("LICENSE::https://raw.githubusercontent.com/Vijay-Duke/cueframe/v${pkgver}/LICENSE")
 source_x86_64=("Cueframe-${pkgver}-linux-x64.AppImage::${url}/releases/download/v${pkgver}/Cueframe-${pkgver}-linux-x64.AppImage")
@@ -15,8 +15,8 @@ source_aarch64=("Cueframe-${pkgver}-linux-arm64.AppImage::${url}/releases/downlo
 noextract=("Cueframe-${pkgver}-linux-x64.AppImage" "Cueframe-${pkgver}-linux-arm64.AppImage")
 options=('!strip')
 sha256sums=('0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
-sha256sums_x86_64=('6f0183280c276b9f66bb58d8472d558b332ef6e08cd50c4f5f554cb2d704bc60')
-sha256sums_aarch64=('d3b177b2a8d0aad56fc2808077f9a7a5bbb672dfaf82cc7db666009117803854')
+sha256sums_x86_64=('abfd7f39165c2458e36b667ada4da5273f083b57edfd76fc81b9b5829da46939')
+sha256sums_aarch64=('41a6a47e55f1971d6b120f557560d6e221b3a1ea65e6a435f0cc119674fb0b9e')
 package() {
   local target=x64
   if [[ $CARCH = aarch64 ]]; then target=arm64; fi

@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     assert len(udid)==36
     try:
         sim("boot",udid)
-        sim("bootstatus",udid,timeout=300)
+        sim("bootstatus",udid,timeout=480)
         sim("keychain",udid,"add-root-cert",folder/"ca.crt")
         sim("spawn",udid,folder/"prepare",folder/"take",timeout=240)
         pending=folder/"take.pending"
@@ -113,6 +113,8 @@ int main(int argc, char **argv) {
         delay=received[1][1]-received[0][1]
         assert 12 < delay < 46,delay
         print(f"HTTPS bearer, 503 retry in {delay:.1f}s, byte identity, 201 cleanup passed")
+        subprocess.run(["bash",root/"tests/ios_host.sh",kit.parent],check=True,timeout=300,
+                       env=dict(os.environ,CUEFRAME_DISPOSABLE_SIMULATOR=udid))
     finally:
         try:
             sim("shutdown",udid)

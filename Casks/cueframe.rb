@@ -1,6 +1,6 @@
 cask "cueframe" do
-  version "0.4.0"
-  sha256 "3bc7dce114bc4f05d55795113a12649ee8f6c69887fbc155c0ba5c6372abb9a3"
+  version "0.4.1"
+  sha256 "1fc8e55f24a77b1e514af6d4381134f485a0b723898f74c71b1fe3112853328a"
 
   url "https://github.com/Vijay-Duke/cueframe/releases/download/v#{version}/Cueframe-#{version}-macos-arm64.dmg"
   name "Cueframe"

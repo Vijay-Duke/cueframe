@@ -2,7 +2,7 @@
 
 Record a screen interaction, mark the problem as it happens, and share only the moments someone needs to reproduce it.
 
-[Download 0.4.0](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.4.0) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
+[Download 0.4.1](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.4.1) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
 
 ![Cueframe reviewing an annotated invite dialog with searchable keyframes, evidence selection and sharing controls](docs/viewer.png)
 
@@ -21,13 +21,13 @@ On the supplied example, a single-frame HTML handoff is about **7.2× smaller** 
 
 | Platform | Download | Contents |
 |---|---|---|
-| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
-| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-windows-x64.zip) | Studio, Win32 recording helper and CLI |
-| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-linux-x64.tar.gz) | Studio, indicator, X11 recorder and Wayland portal support |
-| Linux ARM64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-linux-arm64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/Cueframe-0.4.0-linux-arm64.tar.gz) | Same Linux preview on ARM64 |
-| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/CueframeKit-0.4.0.xcframework.zip) | Blood library for devices and Apple silicon simulators |
+| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
+| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-windows-x64.zip) | Studio, Win32 recording helper and CLI |
+| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-linux-x64.tar.gz) | Studio, indicator, X11 recorder and Wayland portal support |
+| Linux ARM64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-linux-arm64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/Cueframe-0.4.1-linux-arm64.tar.gz) | Same Linux preview on ARM64 |
+| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/CueframeKit-0.4.1.xcframework.zip) | Blood library for devices and Apple silicon simulators |
 
-Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.0/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
+Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.4.1/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
 
 **Media requirements.** Install FFmpeg with FFprobe and libx264 for movie recording and processing. HEVC needs libx265. Reviewing existing frames, making reports and opening the included example work without a codec installation. On Mac run `brew install ffmpeg`. QR generation and OCR optionally use `qrencode` and `tesseract`. The [cask](Casks/cueframe.rb) contains the pinned DMG digest. You can tap the project with `brew tap vijay-duke/cueframe https://github.com/Vijay-Duke/cueframe.git` and install with `brew install --cask vijay-duke/cueframe/cueframe`. Review the cask before granting any trust requested by Homebrew. There is also an [Arch build recipe](packaging/arch/PKGBUILD).
 
@@ -36,7 +36,7 @@ On Mac, drag Cueframe into Applications and launch it. Settings can link the CLI
 **Linux preview.** Ubuntu 24.04 users can install the runtime dependencies with the following command. The AppImage includes the four Blood executables. Media libraries, desktop integration and codecs come from the operating system.
 
 ~~~sh
-sudo apt install ffmpeg libportal1 libayatana-appindicator3-1 libgtk-3-0t64 libxi6 libxext6 xdotool \
+sudo apt install ffmpeg curl bzip2 libportal1 libayatana-appindicator3-1 libgtk-3-0t64 libxi6 libxext6 xdotool \
   gstreamer1.0-x gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly \
   gstreamer1.0-plugins-bad gstreamer1.0-pipewire gstreamer1.0-pulseaudio xdg-desktop-portal
 ~~~

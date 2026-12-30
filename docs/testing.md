@@ -1,4 +1,4 @@
-# Verification for Cueframe 0.4.0
+# Verification for Cueframe 0.4.1
 
 The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The app has no Scrawl dependency. The integration suite can optionally invoke an installed reference executable for a compatibility test.
 
@@ -16,11 +16,19 @@ The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e]
 | iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, attached and removed a long-press recognizer and passive observer on a UIKit view, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
 | Offline speech | Installed the two digest-pinned assets in a temporary folder. On Apple silicon and Ubuntu ARM64, Parakeet returned 23 and 3 timed words for its two included fixtures. The short transcript matched the expected phrase. Both fixtures also passed on Windows using the new absolute-path regression test |
 | Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap. An isolated home verified skill output, command installation and preservation of an existing file and link |
-| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52667245235) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52667245110) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52669496826) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52669496884) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+
+The desktop sources in 0.4.1 are the same as 0.4.0 aside from version strings. The unlocked Mac window test ran during the 0.4.0 cycle. The session was locked during the post-download replay. The live test exits without recording when locked.
+
+One ARM64 Docker run under heavy load (multiple simulator boots and local encoders) produced 4.292 seconds of video and 3.177 seconds of audio on a three-second fixture. The X11 input script also failed under load. Three consecutive isolated runs each measured 3.042 seconds of H.264 and 3.019 seconds of AAC. Saturated-host timing remains a risk. The desktop workflow checks duration and synchronization on both Linux architectures.
 
 Two test programs build isolated copies of the native Blood helper. [Gesture replay](../tests/gestures.py) replaces the input and clock sources, disables posted events and verifies both formats on a private pasteboard. It exercises the AppKit overlay, all four target switches, pins, drawing, lines, clicks, drags, scroll counts, marks, undo, cancellation, finish and clipboard conflict handling. [Mac policy tests](../tests/mac_policies.py) simulate the system services for display geometry, exclusions, login, microphone selection, permission responses and volume ramps. They leave actual system settings untouched.
 
 The 11-second demo ran to completion. Tray tests constructed both recording bar styles. The [upgrade test](../tests/upgrade.py) rejected tampered metadata and a corrupted ZIP, installed a signed update into a disposable home and repeated the version check. The Linux fixtures denied shortcut binding, verified the session was closed, retried successfully and stopped a pending picker before consent.
+
+The 0.4.0 simulator test exposed an iOS foreground upload crash when processing a successful retry. CueframeKit 0.4.1 holds the destination and pending file until the network completion callback. The [HTTPS fixture](../tests/ios_delivery.py) uses a one-day certificate trusted only by a disposable simulator. It checks authentication, compares both requests to the original bytes, responds with 503 and then 201, and checks pending file removal. The active timer can take two ticks to pass its retry deadline.
+
+The [shortcut fixture](../tests/studio_keys.py) runs the Blood studio with a simulated occupied key in a temporary home. It tests all letters, custom modifier preferences, collision rollback, disabled paste and invalid inputs. The private pasteboard tests also simulate chip drops on text fields, buttons and a target that loses focus.
 
 The [0.3.0 download test](https://github.com/Vijay-Duke/cueframe/actions/runs/52663598330) exposed a Windows bug when creating audio.wav at an absolute path. The 0.3.1 fix keeps the drive letter or share when resolving a new output. Windows CI now runs this scenario with the real offline model before uploading any candidate. The iOS SDK was unchanged. A second simulator run linked against the actual distributed SDK and produced four keyframes and two marks after an initial wait for UIKit on a fresh device.
 
@@ -38,7 +46,7 @@ Physical iPhone mirroring, cable transfer, ReplayKit permission and microphone f
 
 ## Reproduce
 
-Use an Apple silicon Mac with Xcode, Python 3 and FFmpeg including FFprobe, libx264 and libx265. Install qrencode for the QR fixture. The wrappers use a checksum-pinned compiler. Set `SCRAWL_BIN` only if the optional reference is outside Applications.
+Use an Apple silicon Mac with Xcode, Python 3 and FFmpeg including FFprobe, libx264 and libx265. Install qrencode for the QR fixture. Ubuntu installations need curl, tar and bzip2 to download and unpack the offline speech model. The wrappers use a checksum-pinned compiler. Set `SCRAWL_BIN` only if the optional reference is outside Applications.
 
 ```sh
 scripts/blood check
@@ -51,6 +59,7 @@ python3 tests/catalog.py
 python3 tests/integration.py
 python3 tests/installed.py
 python3 tests/gestures.py
+python3 tests/studio_keys.py
 python3 tests/mac_policies.py
 python3 tests/studio.py
 tests/live.sh
@@ -60,6 +69,7 @@ build/cueframe speech-model --parakeet --install
 tests/offline.sh
 scripts/ios.sh
 SIMULATOR_UDID=YOUR_BOOTED_TEST_DEVICE tests/ios.sh
+python3 tests/ios_delivery.py build/ios/CueframeKit.xcframework
 codesign --verify --deep --strict build/Cueframe.app
 ```
 
@@ -100,7 +110,7 @@ Run the following from a checkout of the release tag. The archive check covers n
 
 ~~~sh
 mkdir -p build/download
-gh release download v0.4.0 --dir build/download
+gh release download v0.4.1 --dir build/download
 python3 tests/release.py build/download
 python3 tests/upgrade.py build/download
 ~~~
