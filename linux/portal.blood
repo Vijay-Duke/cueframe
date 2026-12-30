@@ -66,6 +66,7 @@ extern service Video {
     fn parse(text:std.ffi.CStr,mut error:u64) -> u64="gst_parse_launch"
     fn bus(id:u64) -> u64="gst_element_get_bus"
     fn state(id:u64,value:i32) -> i32="gst_element_set_state"
+    fn ready(id:u64,mut actual:i32,mut pending:i32,timeout:u64) -> i32="gst_element_get_state"
     fn eos() -> u64="gst_event_new_eos"
     fn send(id:u64,evt:u64) -> i32="gst_element_send_event"
     fn wait(bus:u64,duration:u64,mask:u32) -> u64="gst_bus_timed_pop_filtered"
@@ -91,6 +92,13 @@ pub fn record(source:str,folder:str,seconds:u64,stop:str,mic:bool,still:bool,spa
     defer Portal.release(bus)
     if Video.state(player,4)==0 {return 4}
     defer {let _=Video.state(player,1)}
+    // A newly opened PulseAudio device can take seconds to supply its
+    // first sample. Start the log when the muxer actually enters PLAYING.
+    if mic && !still {
+        let actual:i32=0
+        let pending:i32=0
+        if Video.ready(player,mut actual,mut pending,15000000000)!=1 || actual!=4 {return 4}
+    }
     let log=Log {target:Target {mode:space.mode.clone()}}
     let first=std.sys.Clock.now()
     let state=Tracking {}

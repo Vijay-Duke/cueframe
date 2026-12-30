@@ -1,7 +1,7 @@
 name: Build Blood viewer
 on:
   push:
-    paths: ['panel/**', 'linux/**', 'tests/linux.sh', 'tests/portal.*', 'viewer/**', 'core/**', 'engine/**', 'scripts/appimage.sh', 'scripts/viewer.py', '.github/workflows/viewer.yml']
+    paths: ['panel/**', 'linux/**', 'tests/linux.sh', 'tests/portal.*', 'tests/pulse.sh', 'viewer/**', 'core/**', 'engine/**', 'scripts/appimage.sh', 'scripts/viewer.py', '.github/workflows/viewer.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,13 +41,19 @@ jobs:
       - name: Build and test on Linux
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev libvulkan-dev libx11-dev libegl-dev squashfs-tools libxext-dev libxi-dev x11-apps pipewire-bin wireplumber python3-dbus python3-gi gstreamer1.0-pipewire gstreamer1.0-tools libgtk-3-dev libayatana-appindicator3-dev xclip dbus-x11 libportal-dev libgstreamer1.0-dev xdotool xvfb xauth ffmpeg gstreamer1.0-x gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev libvulkan-dev libx11-dev libegl-dev squashfs-tools libxext-dev libxi-dev x11-apps pulseaudio gstreamer1.0-plugins-bad pipewire-bin wireplumber python3-dbus python3-gi gstreamer1.0-pipewire gstreamer1.0-tools libgtk-3-dev libayatana-appindicator3-dev xclip dbus-x11 libportal-dev libgstreamer1.0-dev xdotool xvfb xauth ffmpeg gstreamer1.0-x gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
           python3 scripts/viewer.py
           scripts/blood build -o build/cueframe
           (cd linux && ../scripts/blood test && ../scripts/blood build -o ../build/cueframe-linux)
           (cd panel && ../scripts/blood build -o ../build/cueframe-panel)
           timeout 120 xvfb-run -a dbus-run-session tests/linux.sh
           timeout 100 dbus-run-session tests/portal.sh
+          (
+            export XDG_RUNTIME_DIR=$(mktemp -d)
+            pulseaudio --start --exit-idle-time=-1
+            trap 'pulseaudio --kill || true' EXIT
+            timeout 45 xvfb-run -a tests/pulse.sh
+          )
           scripts/appimage.sh
       - uses: actions/upload-artifact@v4
         with:
