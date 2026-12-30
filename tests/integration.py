@@ -312,6 +312,13 @@ class Integration(unittest.TestCase):
         self.assertNotIn("Open Invite teammates.",report)
 
     @unittest.skipUnless(os.name=="posix" and os.uname().sysname=="Darwin","Apple service")
+    def test_vision(self):
+        path=HERE/"assets/Example/frames/frame-04.png"
+        text=run(APP.parent/"cueframe-apple","ocr",path)
+        self.assertIn("invite",text.lower())
+        self.assertIn("invitation sent",text.lower())
+
+    @unittest.skipUnless(os.name=="posix" and os.uname().sysname=="Darwin","Apple service")
     def test_tray(self):
         run(APP.parent/"cueframe-apple","tray-check")
 
@@ -429,6 +436,34 @@ class Integration(unittest.TestCase):
         ]:
             self.assertIn("Cueframe:",cue(*command,ok=False))
         self.assertFalse((self.d/"invalid.html").exists())
+
+    def test_retention_cycles(self):
+        library=self.d/"retention"
+        sample=library/"keep.scrawl"
+        shutil.copytree(self.root,sample)
+        path=sample/"scrawl.json"
+        def age(days):
+            doc=manifest(sample)
+            doc["createdAtMs"]=int((time.time()-days*86400)*1000)
+            path.write_text(json.dumps(doc))
+            os.utime(path,(time.time()-172800,)*2)
+        age(9)
+        (sample/"zoom-100.png").write_bytes(b"example")
+        (sample/"notes.txt").write_text("private")
+        with patch.dict(os.environ,CUEFRAME_HOME=str(library)):
+            cue("pin",sample)
+            self.assertFalse(cue("clean","--days",7))
+            cue("pin",sample,"--off")
+            self.assertIn("media",cue("clean","--days",7,"--dry-run"))
+            self.assertTrue((sample/"recording.mp4").exists())
+            self.assertIn("media",cue("clean","--days",7))
+            self.assertFalse((sample/"zoom-100.png").exists())
+            self.assertTrue((sample/"notes.txt").exists())
+            self.assertFalse(cue("clean","--days",7))
+            self.assertEqual(len(list((library/".Trash").iterdir())),1)
+            age(31)
+            self.assertIn("bundle",cue("clean","--days",7))
+            self.assertFalse(sample.exists())
 
     def test_pin(self):
         cue("pin",self.root)

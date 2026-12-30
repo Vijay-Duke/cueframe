@@ -20,6 +20,10 @@ extern service X {
     fn shape(d:u64,id:u64,kind:i32,x:i32,y:i32,mut dot:Dot,n:i32,op:i32,order:i32)="XShapeCombineRectangles"
     fn raise(d:u64,id:u64) -> i32="XMapRaised"
     fn flush(d:u64) -> i32="XFlush"
+    fn gc(d:u64,id:u64,mask:u64,values:u64) -> u64="XCreateGC"
+    fn color(d:u64,gc:u64,value:u64) -> i32="XSetForeground"
+    fn text(d:u64,id:u64,gc:u64,x:i32,y:i32,label:std.ffi.CStr,count:i32) -> i32="XDrawString"
+    fn erase(d:u64,id:u64) -> i32="XClearWindow"
     fn grab(d:u64,id:u64,owner:i32,mask:u32,a:i32,b:i32,confine:u64,cursor:u64,time:u64) -> i32="XGrabPointer"
     fn release(d:u64,time:u64) -> i32="XUngrabPointer"
 }
@@ -104,6 +108,7 @@ pub fn select(d:u64,mode:str) -> Box needs {X,std.sys.Clock} {
     }
 }
 pub struct Tracking {
+    bar:u64=0,gc:u64=0,left:i32=0,top:i32=0,refresh:u64=0
     held:bool=false,marked:bool=false,undo:bool=false,click:Click=Click {},line:Stroke=Stroke {},next:u64=0,pin:u64=0,overlay:u64=0,clear:u64=0
 }
 pub fn finish(mut log:Log,mut state:Tracking) {
@@ -115,6 +120,33 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
     if pressed(d,0xff1b) {return 2}
     if t>400 && pressed(d,0xffc5) {return 1}
     let p=pointer(d)
+    if s.bar==0 {
+        s.left=std.num.max(0,r.x+r.w/2-140)
+        s.top=std.num.max(0,r.y+12)
+        s.bar=X.layer(d,X.root(d),s.left,s.top,280,34,0,0,0x141823)
+        let attrs=Attributes {}
+        let _=X.change(d,s.bar,512,mut attrs)
+        s.gc=X.gc(d,s.bar,0,0)
+        let _=X.color(d,s.gc,0x9cf9c0)
+        let _=X.raise(d,s.bar)
+    }
+    if t>=s.refresh {
+        let _=X.erase(d,s.bar)
+        let label="REC   ${t/1000}s"
+        provide {std.mem.Arena} {
+            let _=X.text(d,s.bar,s.gc,12,21,std.ffi.CStr.from_str(label) ?? return 2,label.len().to_i32())
+        }
+        let _=X.text(d,s.bar,s.gc,104,21,c"[ Finish F8 ]",13)
+        let _=X.text(d,s.bar,s.gc,199,21,c"[ Cancel ]",10)
+        let _=X.flush(d)
+        s.refresh=t+500
+    }
+    let pressed_button=button(d)
+    if p.id==s.bar && (pressed_button==1 || p.mask & 256 !=0) {
+        if t>400 && p.x>=s.left+192 {return 2}
+        if t>400 && p.x>=s.left+98 {return 1}
+        return 0
+    }
     let shift=p.mask & 1 !=0
     let alt=p.mask & 8 !=0
     let marked=shift && alt && pressed(d,109)
@@ -133,7 +165,6 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
     let y=(p.y-r.y).to_f64()/r.h.to_f64()
     if x<0.0 || x>=1.0 || y<0.0 || y>=1.0 {s.held=false;finish(mut log,mut s);return 0}
     if t>=s.next {log.cursor.push([t.to_f64(),x,y]);s.next=t+100}
-    let pressed_button=button(d)
     if pressed_button==4 || pressed_button==5 || pressed_button==6 || pressed_button==7 {
         log.events.push(Click {kind:"scroll",t:t,x:x,y:y})
     }

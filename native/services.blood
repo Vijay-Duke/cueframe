@@ -93,6 +93,21 @@ pub fn service(args:Vec<str>) -> u8 needs {Cocoa,Bridge,System,Services,objc.Blo
         std.sys.Stdio.write_out(string(msg(msg(panel,c"URL"),c"path"))) ?? return 1
         return 0
     }
+    if op=="ocr" && args.len()==2 {
+        let handler=Cocoa.pair(msg(cls(c"VNImageRequestHandler"),c"alloc"),sel(c"initWithURL:options:"),path_url(args[1]),msg(cls(c"NSDictionary"),c"dictionary"))
+        let request=msg(cls(c"VNRecognizeTextRequest"),c"new")
+        if handler==0 || request==0 {return 1}
+        set(request,c"setRecognitionLevel:",0)
+        set(request,c"setUsesLanguageCorrection:",1)
+        let items=arg(cls(c"NSArray"),c"arrayWithObject:",request)
+        if Cocoa.pair(handler,sel(c"performRequests:error:"),items,0)&1==0 {return 2}
+        let rows=msg(request,c"results")
+        for i in 0..msg(rows,c"count") {
+            let best=msg(arg(at(rows,i),c"topCandidates:",1),c"firstObject")
+            if best!=0 {std.sys.Stdio.write_out("${string(msg(best,c"string"))}\n") ?? return 3}
+        }
+        return 0
+    }
     if op=="offer" && args.len()>1 && args.len()<=4 {
         let panel=msg(cls(c"NSAlert"),c"new")
         set(panel,c"setMessageText:",ns("Send the full capture to OpenCode?"))

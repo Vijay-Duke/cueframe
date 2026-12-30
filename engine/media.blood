@@ -129,7 +129,8 @@ pub fn materialize(root:str,mut c:Capture,args:Vec<str>) -> ResultData needs {st
                 let roi=crop_image(img,box)
                 let input=std.path.join(staging,"region.png")
                 if !png(roi,input) {continue}
-                let raw=tool("tesseract",[input,"stdout","--psm","6"],"") ?? continue
+                let raw=if std.os.target_os()==1 {tool(apple_path(),["ocr",fullpath(input)],"") ?? ""} else {""}
+                if raw.trim().is_empty() {raw=tool("tesseract",[input,"stdout","--psm","6"],"") ?? continue}
                 let words=raw.replace("\n"," ").trim()
                 if words.is_empty() || words.len()>140 {continue}
                 mark.description.push(" · $words")

@@ -6,6 +6,7 @@ pub struct Prefs {
     mode:u64 = 0
     mic:bool = false
     labels:bool = false
+    ocr:bool=false
     live:bool = false
     stack:bool=false
     suggest:bool=false
@@ -288,6 +289,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if !s.prefs.mic { args.push("--silent") }
         else if !s.prefs.device.is_empty() { args.push("--mic");args.push(s.prefs.device.split("\t")[0].clone()) }
         if s.prefs.labels { args.push("--labels") }
+        if s.prefs.ocr {args.push("--ocr")}
         if s.prefs.live && s.prefs.mic {args.push("--live")}
         if s.prefs.duck { args.push("--duck");args.push("--duck-level");args.push("${s.prefs.duck_level}") }
         if s.prefs.auto_copy { args.push("--clipboard") }

@@ -67,6 +67,23 @@ xdotool keydown Escape sleep .2 keyup Escape
 status=0
 wait "$pid" || status=$?
 test "$status" = 11
+# Drive the two regions of the floating recorder on an isolated display.
+width=$(xdotool getdisplaygeometry | cut -d" " -f1)
+for action in finish discard; do
+  mkdir "$tmp/$action"
+  "$bin" "$tmp/$action" 8 "" "" display &
+  pid=$!
+  sleep 1
+  offset=3
+  if [ "$action" = discard ]; then offset=90; fi
+  xdotool mousemove "$((width/2+offset))" 26 mousedown 1 sleep .2 mouseup 1
+  status=0
+  wait "$pid" || status=$?
+  if [ "$action" = discard ]; then test "$status" = 11; else
+    test "$status" = 0
+    python3 -c 'import json,sys;assert 400 < json.load(open(sys.argv[1]))["durationMs"] < 5000' "$tmp/$action/unfinished.json"
+  fi
+done
 if [ -x build/cueframe ]; then
   build/cueframe record --duration 3 --silent --out "$tmp/proof.scrawl"
   build/cueframe verify "$tmp/proof.scrawl"

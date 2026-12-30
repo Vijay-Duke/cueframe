@@ -106,6 +106,12 @@ pub fn flip(r:objc.CgRect) -> objc.CgRect needs {Cocoa} {
 
 pub fn capture(args:Vec<str>) -> u8 needs {Scroll,Phone,Cocoa,Tray,Services,Permissions,System,Bridge,objc.BlockRuntime,std.sys.Clock,std.sys.Fs,std.sys.Stdio,std.sys.Process} {
     let phone=args.contains("--iphone")
+    if args.contains("--switch") {
+        while Cocoa.flags(0)&655360 !=0 {
+            if Cocoa.key(0,53) {return 11}
+            pause(16.0)
+        }
+    }
     let (session,phone_id)=if phone { mirror(flag(args,"--device")) } else {(0u64,0u64)}
     if phone && phone_id==0 {std.sys.Stdio.eprintln("No matching unlocked iOS device");return 2}
     defer { if session!=0 {let _=msg(session,c"stopRunning")} }

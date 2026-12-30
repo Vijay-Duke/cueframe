@@ -30,6 +30,7 @@ priv fn change(mut s:Review,name:str) {
                 "target" => s.prefs.target=(s.prefs.target+1)%(if s.win || s.linux {3} else {5}),
                 "template" => s.prefs.mode=(s.prefs.mode+1)%4,
                 "mic" => s.prefs.mic=!s.prefs.mic,
+                "ocr" => s.prefs.ocr=!s.prefs.ocr,
                 "labels" => s.prefs.labels=!s.prefs.labels,
                 "auto" => s.prefs.auto_copy=!s.prefs.auto_copy,
                 "alt" => s.prefs.alt=!s.prefs.alt,
