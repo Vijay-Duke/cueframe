@@ -63,7 +63,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
         if ms<2000 || !fresh(dir) {return bad("Use a fresh directory and at least two seconds")}
         let mode=if args.contains("--area") {"region"} else if args.contains("--window") {"window"} else {"display"}
         let cmd=std.sys.command(sibling("cueframe-win"))
-        cmd.args=[fullpath(dir),"${ms/1000}",flag(args,"--stop-file") ?? "",device,mode]
+        cmd.args=[fullpath(dir),"${ms/1000}",flag(args,"--stop-file") ?? "",device.clone(),mode]
         if args[0]=="screenshot" {cmd.args.push("--still")}
         let child=try {std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true})?} catch {
             e => return bad("Cannot start the Windows capture helper at ${cmd.program} (${e.path})"),
