@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
-APP = Path(os.environ.get("CUEFRAME_BIN", HERE / "build/cueframe"))
+APP = Path(os.environ.get("CUEFRAME_BIN", HERE / "build/cueframe")).absolute()
 SC = Path(os.environ.get("SCRAWL_BIN", "/Applications/Scrawl.app/Contents/MacOS/scrawl"))
 
 
@@ -228,6 +228,38 @@ class Integration(unittest.TestCase):
         cue("compress-phone",bundle,ok=False)
         cue("compress-phone",self.root,ok=False)
 
+
+    @unittest.skipUnless(os.name=="posix" and os.uname().sysname=="Darwin","Mac project detection")
+    def test_loopback_hint(self):
+        directory = str(self.d.resolve())
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps([{"id":"ses_local","directory":directory}]).encode())
+            def log_message(self,*a): pass
+        with HTTPServer(("127.0.0.1",0),Api) as api, patch.dict(os.environ,CUEFRAME_OPENCODE_PORT=str(api.server_port),OPENCODE_PASSWORD="",CUEFRAME_ROUTING_DIR=str(self.d/"empty")):
+            threading.Thread(target=api.serve_forever,daemon=True).start()
+            try:
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1",0))
+                    sock.listen()
+                    port=sock.getsockname()[1]
+                    old=os.getcwd()
+                    try:
+                        os.chdir(directory)
+                        result=run(APP.resolve(),"route","--explain",self.root,"--url",f"http://localhost:{port}/?key=SECRET")
+                        self.assertNotIn("SECRET",result)
+                        self.assertNotIn(directory,result)
+                        rank=json.loads(result)
+                        self.assertEqual(rank["action"],"offer",rank)
+                        self.assertEqual(rank["ladder"][0]["reasons"],["local server +85"])
+                        other=cue("route","--explain",self.root,"--url",f"http://localhost:{port}@example.org")
+                        self.assertEqual(json.loads(other)["action"],"keep")
+                    finally:
+                        os.chdir(old)
+            finally:
+                api.shutdown()
 
     def test_project(self):
         directory = str(self.d.resolve())

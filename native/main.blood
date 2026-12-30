@@ -84,6 +84,7 @@ pub fn main() -> u8 {
             defer { let _ = msg(pool,c"drain") }
             let args = std.os.args()
             let op = args.get_cloned(0) ?? "tray"
+            if op=="routing-hints" {return hints()}
             if op=="devices" {enable_phone()}
             if op=="install" || op=="login" {return setting(op)}
             if op=="locked" {return if locked() {1} else {0}}

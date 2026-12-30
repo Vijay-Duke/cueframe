@@ -84,7 +84,7 @@ pub fn native_capture(input_args:Vec<str>) -> ResultData needs {std.sys.Process,
         for a in input_args {options.push(a.clone())}
         let candidate=current_route()
         let result=after_capture(create_bundle(dir,options),input_args)
-        return review_route(dir,input_args,candidate,result)
+        return review_route(dir,input_args,candidate,result,FocusHints {})
     }
     if std.os.target_os()!=1 {
         let params:Vec<str> = ["record",root, "--source",if std.os.target_os()==2 { "desktop" } else { "x11" },"--duration","${ms/1000}"]
@@ -135,11 +135,12 @@ pub fn native_capture(input_args:Vec<str>) -> ResultData needs {std.sys.Process,
     }
     let candidate=current_route()
     if args[0]=="screenshot" { return after_capture(still_bundle(root),args) }
+    let hints=hints_for(args)
     let options:Vec<str> = ["recover",root.clone()]
     if !args.contains("--silent") { options.push("--transcribe") }
     for a in args { options.push(a.clone()) }
     let result=after_capture(create_bundle(root,options),args)
-    return review_route(root,args,candidate,result)
+    return review_route(root,args,candidate,result,hints)
     }
 }
 

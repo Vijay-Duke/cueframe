@@ -29,14 +29,17 @@ priv fn mentions(row:Session,text:str) -> bool {
     contains_token(text,parts[parts.len()-1]) || contains_token(text,row.title)
 }
 priv fn rank(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i64) -> Ranking {
+    rank_hints(rows,doc,page,args,now,FocusHints {})
+}
+priv fn rank_hints(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i64,hints:FocusHints) -> Ranking {
     if doc.destination is .Some(recorded) {
         if destination(Delivery {session:recorded.session.clone()}).error.is_empty() {
             return Ranking {action:"recorded",session:recorded.session.clone()}
         }
     }
     let result=Ranking {}
-    let terminal=flag(args,"--terminal") ?? ""
-    let texts=[doc.target.app.clone(),flag(args,"--title") ?? "",doc.transcript.text.clone(),flag(args,"--url") ?? ""]
+    let terminal=flag(args,"--terminal") ?? hints.terminal.clone()
+    let texts=[doc.target.app.clone(),flag(args,"--title") ?? hints.title.clone(),doc.transcript.text.clone(),flag(args,"--url") ?? hints.document.clone()]
     let values:[u64;4]=[50,40,25,40]
     let names=["application","window","speech","URL"]
     let counts:Vec<u64> = [0,0,0,0]
@@ -50,6 +53,7 @@ priv fn rank(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i64) -> 
         let folder=folder_of(row)
         if page.session==row.id {award(mut entry,"active page",100)}
         else if !folder.is_empty() && folder==page.project {award(mut entry,"project",95)}
+        else if !folder.is_empty() && folder==hints.project {award(mut entry,"local server",85)}
         if !terminal.is_empty() && !folder.is_empty() && (terminal==folder || terminal.starts_with("$folder/")) {award(mut entry,"terminal",70)}
         if flag(args,"--viewed")==.Some(row.id.clone()) {award(mut entry,"viewed",70)}
         for i in 0..4 {
@@ -75,7 +79,7 @@ priv fn rank(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i64) -> 
     else if best.clues>=40 {result.action="offer"}
     result
 }
-pub fn explain(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock,http.Client} {
+pub fn explain(root:str,args:Vec<str>,hints:FocusHints) -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock,http.Client} {
     let doc=json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Missing manifest")
     let path=std.path.join(root,"routing.json")
     if !args.contains("--refresh") && !args.contains("--short") && !args.contains("--save") && args.len()<=3 {
@@ -85,7 +89,7 @@ pub fn explain(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.E
     let options=if doc.destination.is_some() {done("[]")} else {sessions("")}
     if !options.error.is_empty() {return options}
     let rows=std.json.decode<Vec<Session>>(options.text) ?? return bad("Invalid session list")
-    let result=rank(rows,doc,page,args,stamp())
+    let result=rank_hints(rows,doc,page,args,stamp(),hints)
     let text=std.json.encode(result)
     if args.contains("--save") && !save(path,text) {return bad("Cannot save ranking")}
     if args.contains("--short") {
@@ -109,13 +113,13 @@ test "smart routing requires independent evidence and a decisive lead" {
     assert rank([one.clone()],doc,tab,[],1000).session=="ses_old"
 }
 
-pub fn review_route(root:str,args:Vec<str>,candidate:ResultData,result:ResultData) -> ResultData needs {std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
+pub fn review_route(root:str,args:Vec<str>,candidate:ResultData,result:ResultData,hints:FocusHints) -> ResultData needs {std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
     if !result.error.is_empty() {return result.clone()}
     let registered=std.json.decode<Route>(candidate.text) ?? Route {origin:"",session:""}
     if args.contains("--smart") {
         let options=args.clone()
         options.push("--save")
-        let explanation=explain(root,options)
+        let explanation=explain(root,options,hints)
         let ranking=std.json.decode<Ranking>(explanation.text) ?? return result.clone()
         if ranking.action=="keep" || ranking.action=="recorded" {return result.clone()}
         if ranking.action!="send" || ranking.session!=registered.session || !registered.automatic || !args.contains("--auto-send") {

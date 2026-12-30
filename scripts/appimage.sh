@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package the three Blood executables and first-run sample in a Type 2 AppImage.
+# Package the four Blood executables and first-run sample in a Type 2 AppImage.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$(mktemp -d)

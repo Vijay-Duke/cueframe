@@ -1,0 +1,54 @@
+namespace cueframe
+
+@derive(std.Json)
+priv struct FocusHints {title:str="",document:str="",terminal:str="",project:str=""}
+
+priv fn loopback_url(value:str) -> str {
+    let parts=value.split("/")
+    if parts.len()<3 || !parts[1].is_empty() {return ""}
+    let host=parts[2].split("?")[0].split("#")[0]
+    let origin="${parts[0]}//$host"
+    if valid_origin(origin) {origin} else {""}
+}
+priv fn query_listener(args:Vec<str>) -> str needs {std.sys.Process} {
+    let cmd=std.sys.command("/usr/sbin/lsof")
+    cmd.args=args.clone()
+    cmd.timeout_ns=1500000000
+    let response=std.sys.Process.run(cmd) ?? return ""
+    response.stdout.trim()
+}
+// Resolve only the named loopback dev port. Ambiguous listeners never count.
+priv fn local_folder(url:str) -> str needs {std.sys.Process,std.sys.Fs} {
+    let origin=loopback_url(url)
+    if origin.is_empty() || std.os.target_os()!=1 {return ""}
+    let port=origin.split(":")[2]
+    let raw=query_listener(["-nP","-a","-iTCP:$port","-sTCP:LISTEN","-Fp"])
+    let owner=""
+    for line in raw.split("\n") {
+        if !line.starts_with("p") {continue}
+        if !owner.is_empty() || line.len()<2 {return ""}
+        owner=line[1..line.len()]
+    }
+    let pid=std.num.parse_u64(owner) ?? return ""
+    if pid<2 {return ""}
+    let lines=query_listener(["-nP","-a","-p","$pid","-d","cwd","-Fn"]).split("\n")
+    if lines.len()!=3 || lines[0]!="p$pid" || lines[1]!="fcwd" || !lines[2].starts_with("n/") {return ""}
+    let path=lines[2][1..lines[2].len()]
+    if path.len()>1 && directory(path) {path.clone()} else {""}
+}
+priv fn hints_for(args:Vec<str>) -> FocusHints needs {std.sys.Process,std.sys.Fs} {
+    let hints=FocusHints {}
+    if std.os.target_os()==1 && args.get_cloned(0)==.Some("record") && args.contains("--smart") && args.contains("--labels") && !args.contains("--iphone") {
+        let raw=tool(apple_path(),["routing-hints"],"") ?? ""
+        hints=std.json.decode<FocusHints>(raw) ?? FocusHints {}
+    }
+    hints.project=local_folder(flag(args,"--url") ?? hints.document.clone())
+    hints
+}
+test "local project discovery ignores paths, secrets, credentials and non-loopback hosts" {
+    assert loopback_url("http://localhost:8000/project?key=a#b")=="http://localhost:8000"
+    assert loopback_url("https://127.0.0.1:443?key=a")=="https://127.0.0.1:443"
+    for other in ["http://localhost:3000@example.com","http://user@localhost:3000","http://localhost:2:3","file:///tmp","https://example.com:9000","https://localhost:65536",""] {
+        assert loopback_url(other).is_empty()
+    }
+}
