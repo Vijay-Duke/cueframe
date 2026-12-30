@@ -1,4 +1,4 @@
-# Verification for Cueframe 0.3.1
+# Verification for Cueframe 0.4.0
 
 The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The app has no Scrawl dependency. The integration suite can optionally invoke an installed reference executable for a compatibility test.
 
@@ -6,17 +6,21 @@ The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e]
 
 | Check | Result |
 |---|---|
-| Blood on the main package | Type check, zero lint findings, 33 tests passed |
-| Desktop studio | 23 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, quick tour, brief editor and settings |
-| Apple helper | Entry-point check, nine unit tests, recording and direct phone delegate callbacks, and permission panel construction passed |
-| Win32 helper | Two unit tests passed. A disposable GitHub Windows desktop exercised tray command dispatch, the native overlay, captured a screenshot, recorded a desktop movie, and verified both bundles |
-| Integration suite | 34 passed locally, including two-way Scrawl compatibility |
-| Mac lifecycle | Launched the packaged app with an isolated library, exercised Library, the first and fifth recent entries, all six settings panes, latest, export and quit through the menu channel. FFprobe verified a nine-second MP4 |
+| Blood on the main package | Type check, zero lint findings, 35 tests passed |
+| Desktop studio | 24 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, quick tour, brief editor and settings |
+| Apple helper | Entry-point check, 11 unit tests, recording and direct phone delegate callbacks, and permission panel construction passed |
+| Win32 helper | Two unit tests passed. A disposable GitHub Windows desktop exercised tray command dispatch, the native overlay, read a button name from another process with UI Automation, captured a screenshot, recorded a desktop movie, and verified both bundles |
+| Integration suite | 35 passed locally, including two-way Scrawl compatibility |
+| Mac lifecycle | Launched the packaged app with an isolated library, recovered an interrupted movie, exercised Library, the first and fifth recent entries, stack recipient review, all six settings panes, latest, export and quit through the menu channel. The test observed progress and FFprobe verified a nine-second MP4 |
 | Live capture | Repeated local recordings of a dedicated test window for about three seconds without microphone input. Verified the resulting frames, duration and separate window-only screenshot |
 | iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, attached and removed a long-press recognizer and passive observer on a UIKit view, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
 | Offline speech | Installed the two digest-pinned assets in a temporary folder. On Apple silicon and Ubuntu ARM64, Parakeet returned 23 and 3 timed words for its two included fixtures. The short transcript matched the expected phrase. Both fixtures also passed on Windows using the new absolute-path regression test |
 | Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap. An isolated home verified skill output, command installation and preservation of an existing file and link |
-| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52663942411) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52663942398) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52667245235) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52667245110) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+
+Two test programs build isolated copies of the native Blood helper. [Gesture replay](../tests/gestures.py) replaces the input and clock sources, disables posted events and verifies both formats on a private pasteboard. It exercises the AppKit overlay, all four target switches, pins, drawing, lines, clicks, drags, scroll counts, marks, undo, cancellation, finish and clipboard conflict handling. [Mac policy tests](../tests/mac_policies.py) simulate the system services for display geometry, exclusions, login, microphone selection, permission responses and volume ramps. They leave actual system settings untouched.
+
+The 11-second demo ran to completion. Tray tests constructed both recording bar styles. The [upgrade test](../tests/upgrade.py) rejected tampered metadata and a corrupted ZIP, installed a signed update into a disposable home and repeated the version check. The Linux fixtures denied shortcut binding, verified the session was closed, retried successfully and stopped a pending picker before consent.
 
 The [0.3.0 download test](https://github.com/Vijay-Duke/cueframe/actions/runs/52663598330) exposed a Windows bug when creating audio.wav at an absolute path. The 0.3.1 fix keeps the drive letter or share when resolving a new output. Windows CI now runs this scenario with the real offline model before uploading any candidate. The iOS SDK was unchanged. A second simulator run linked against the actual distributed SDK and produced four keyframes and two marks after an initial wait for UIKit on a fresh device.
 
@@ -46,6 +50,8 @@ scripts/build.sh
 python3 tests/catalog.py
 python3 tests/integration.py
 python3 tests/installed.py
+python3 tests/gestures.py
+python3 tests/mac_policies.py
 python3 tests/studio.py
 tests/live.sh
 python3 tests/delivery.py
@@ -80,7 +86,8 @@ Use the Ubuntu build and dependency steps in [the viewer workflow](../.github/wo
 
 ~~~sh
 xvfb-run -a dbus-run-session tests/linux.sh
-dbus-run-session tests/portal.sh
+xvfb-run -a dbus-run-session tests/portal.sh
+xvfb-run -a dbus-run-session tests/shortcuts.sh
 export XDG_RUNTIME_DIR=$(mktemp -d)
 pulseaudio --start --exit-idle-time=-1
 xvfb-run -a tests/pulse.sh
@@ -93,6 +100,7 @@ Run the following from a checkout of the release tag. The archive check covers n
 
 ~~~sh
 mkdir -p build/download
-gh release download v0.3.1 --dir build/download
+gh release download v0.4.0 --dir build/download
 python3 tests/release.py build/download
+python3 tests/upgrade.py build/download
 ~~~

@@ -1,5 +1,7 @@
 """Inspect all downloaded Cueframe distributions, including architecture and paths."""
 import hashlib
+import json
+import subprocess
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -19,6 +21,13 @@ for line in manifest.read_text().splitlines():
     assert hashlib.sha256((base/filename).read_bytes()).hexdigest()==digest,filename
     checksums[filename]=digest
 assert len(checksums)==9
+feed=root/"updates"
+payload=json.loads((feed/"mac.json").read_bytes())
+assert payload=={"version":version,"sha256":checksums[prefix+"macos-arm64.zip"]}
+subprocess.run(["openssl","dgst","-sha256","-verify",feed/"mac.pem","-signature",feed/"mac.sig",feed/"mac.json"],check=True)
+arch=(root/"packaging/arch/PKGBUILD").read_text()
+assert "pkgver="+version+"\n" in arch
+assert hashlib.sha256((root/"LICENSE").read_bytes()).hexdigest() in arch
 assert checksums[prefix+"macos-arm64.dmg"] in (root/"Casks/cueframe.rb").read_text()
 assert b"/Users/" not in (base/"Invite.html").read_bytes()
 

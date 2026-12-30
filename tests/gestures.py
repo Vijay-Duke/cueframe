@@ -66,7 +66,10 @@ with tempfile.TemporaryDirectory() as tmp:
         if arg(arg(pb,c"dataForType:",ns("public.png")),c"isEqualToData:",data)&1==0 {return 42}
         if args.contains("--conflict") {let _=msg(pb,c"clearContents")}
         defer {let _=msg(pb,c"releaseGlobally")}'''),
-          ('!Services.trusted() || msg(pb,c"changeCount")','msg(pb,c"changeCount")'))
+          ('!Services.trusted() || msg(pb,c"changeCount")','msg(pb,c"changeCount")'),
+          ('let event = Services.keyboard(0,9,down)', '''if step==0 && arg(pb,c"dataForType:",ns("public.png"))==0 {return 43}
+                if step==1 && string(arg(pb,c"stringForType:",ns("public.utf8-plain-text")))!=args[1] {return 44}
+                let event = Services.keyboard(0,9,down)'''))
     binary=root/"fixture"
     subprocess.run([base/"scripts/blood","build","-o",binary],cwd=code,check=True)
     def replay(op,*args,expect=0):
@@ -88,7 +91,7 @@ with tempfile.TemporaryDirectory() as tmp:
         switch=root/"temp.switch"
         assert switch.read_text()=="--"+choice
         switch.unlink()
-    for extra,expected in [([],0),(["--paste","--conflict"],4)]:
+    for extra,expected in [([],0),(["--paste"],0),(["--paste","--conflict"],4)]:
         proc=subprocess.run([binary,"clipboard","Fixture text",base/"assets/cueframe.png",*extra],timeout=10)
         assert proc.returncode==expected
     print(" Monitor replay, four switches, timed marks, undo, finish, cancel, private PNG/text clipboard and conflict passed")

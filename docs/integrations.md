@@ -26,7 +26,7 @@ When the app is installed, links such as `cueframe://area`, `cueframe://window`,
 
 Both cueframe and scrawl schemes accept record-screen, all-in-one, record-area, record-window, record-device, open-latest-capture and open-settings. Append ?tab=agents, general, recording, storage, permissions or about to open a settings pane. Use the Cueframe scheme to avoid ambiguity if both apps are installed.
 
-Enable Capture stack under General for a 12-second floating list of three recent captures. Open, copy, dismiss or drag the file path. Paste latest on Mac uses two paste actions and stops if the clipboard or foreground application changes. Copy in review offers both formats at once. Export latest video writes a full movie to ~/Movies/Cueframe.
+Enable Capture stack under General for a 12-second floating list of three recent captures. Open, copy, hide or drag the file path. **Send…** opens the selected capture’s Agents pane for review before delivery. Paste latest on Mac uses two paste actions and stops if the clipboard or foreground application changes. Copy in review offers both formats at once. Export latest video writes a full movie to ~/Movies/Cueframe.
 
 ## Speech
 
@@ -93,6 +93,22 @@ cueframe record --duration 30 --smart --silent
 ~~~
 
 On Mac, enabling both **Suggest sessions** and **Accessibility labels** (record --smart --labels) lets the ranker use the focused window title and its Accessibility document at the end of recording. Some applications omit this information. For localhost and 127.0.0.1 URLs with an explicit port it can match the single listening process’s working directory to an OpenCode project. The lookup runs locally through lsof and skips ambiguous listeners. A local project alone can suggest a session but cannot authorize delivery. Try an explicit lookup with `cueframe route --explain latest --url http://localhost:3000`. The saved ranking excludes these raw hints. Disable either switch to skip automatic collection.
+
+### Optional page and publishing context
+
+To associate a development page’s control names with interactions, start both the dev receiver and the recorder with `--labels`. Add `data-context="labels"` to the SDK script element. The browser reports eligible pointer targets on the active tab. The receiver accepts up to 140 bytes per name and keeps at most 256 recent events in page-events.json. The recorder matches events within 400 ms and preserves existing native labels. Button and link text can contain sensitive data. Leave this off when working with private pages.
+
+On macOS, smart routing with labels enabled can ask Ghostty for the working directory and title of the focused pane. macOS may prompt for Automation access. Declining leaves other hints available. To match reverse proxies, app identifiers and local OpenCode publishing history, create sources.json in ~/Library/Application Support/Cueframe/Routing or the directory set by CUEFRAME_ROUTING_DIR. All fields are optional.
+
+~~~json
+{
+  "servers": {"https://studio.example.test/reports/": "/absolute/path/to/reports"},
+  "apps": {"com.example.Editor": "/absolute/path/to/checkout"},
+  "history": "/absolute/path/to/opencode.db"
+}
+~~~
+
+The longest matching prefix wins. Use a trailing slash for server prefixes. Cueframe checks local HTML for a meta tag named opencode-session, then nested directories for .opencode-session. A configured history database is queried read-only for nearby writes to that directory. Child sessions resolve to their active root. None of these clues grants permission to send.
 
 The ranking considers root sessions, registered page, supplied terminal folder, app, title, URL, viewed session and transcript. It divides shared word clues across matches. A send recommendation needs at least 95 points and a 15-point lead. Review starts at 40. A recorded recipient takes precedence. The optional saved routing.json contains scores, session IDs and reason labels. Use --refresh to recompute. These scores are recommendations. The Mac smart prompt offers up to three matches. Automatic sends still require an approved registration.
 

@@ -17,6 +17,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert Path(result).resolve().parent==library.resolve()
     for i in range(4):
         shutil.copytree(result, library/f"another-{i}.scrawl")
+    interrupted=library/"interrupted.scrawl"
+    interrupted.mkdir()
+    shutil.copyfile(root/"assets/invite.mp4",interrupted/"recording.mp4")
+    checkpoint=interrupted/"unfinished.json"
+    checkpoint.write_text('{"video":"recording.mp4","durationMs":9000}')
+    old=time.time()-45
+    os.utime(checkpoint,(old,old))
     proc=subprocess.Popen([app/"cueframe-apple","tray"],env=env)
     try:
         for _ in range(300):
@@ -27,6 +34,14 @@ with tempfile.TemporaryDirectory() as tmp:
             time.sleep(.05)
         assert directory is not None
         path=directory/"command"
+        for _ in range(600):
+            if (interrupted/"scrawl.json").exists() and not checkpoint.exists():
+                break
+            assert proc.poll() is None
+            time.sleep(.05)
+        subprocess.run([app/"cueframe","verify",interrupted],env=env,check=True)
+        assert not checkpoint.exists()
+        print("Recovered interrupted recording on launch")
         for action in ["library","recent-4","route-2","recent-0","settings-general","settings-recording","settings-storage",
                        "settings-permissions","settings-agents","settings-about","latest","export-latest","quit"]:
             path.write_text(action)
