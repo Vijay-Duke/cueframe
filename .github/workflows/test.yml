@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Blood package
         run: |
+          python3 tests/catalog.py
           scripts/blood check
           scripts/blood lint
           scripts/blood test
@@ -83,6 +84,8 @@ jobs:
       - name: Exercise disposable runner display and recording overlay
         shell: pwsh
         run: |
+          .\cueframe-win.exe tray-check
+          if (0 -ne $LASTEXITCODE) { throw "Tray menu or action callback failed" }
           .\cueframe-win.exe overlay-check
           if ($LASTEXITCODE -ne 0) { throw "Overlay unavailable ($LASTEXITCODE)" }
           .\cueframe-core.exe screenshot --out still.scrawl

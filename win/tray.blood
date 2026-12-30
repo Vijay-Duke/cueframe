@@ -1,0 +1,71 @@
+namespace windows
+
+// NOTIFYICONDATAA version 1, including the 64-byte tooltip and x64 padding.
+@repr(C)
+pub struct Icon {
+    size:u32=104,window:u64,id:u32=1,flags:u32=7,message:u32=0x8001,icon:u64
+    cueframe:u64=0x656d617266657543,b:u64=0,c:u64=0,d:u64=0,e:u64=0,f:u64=0,g:u64=0,h:u64=0
+}
+extern service Tray {
+    fn icon(instance:u64,name:u64) -> u64="LoadIconA"
+    fn notify(action:u32,mut data:Icon) -> i32="Shell_NotifyIconA"
+    fn create() -> u64="CreatePopupMenu"
+    fn append(menu:u64,flags:u32,id:u64,title:std.ffi.CStr) -> i32="AppendMenuA"
+    fn destroy(menu:u64) -> i32="DestroyMenu"
+    fn focus(hwnd:u64) -> i32="SetForegroundWindow"
+    fn select(menu:u64,flags:u32,x:i32,y:i32,reserved:i32,hwnd:u64,r:u64) -> u32="TrackPopupMenu"
+    fn post(hwnd:u64,message:u32,w:u64,l:u64) -> i32="PostMessageA"
+    fn parent(access:u32,inherit:i32,pid:u32) -> u64="OpenProcess"
+    fn wait(id:u64,ms:u32) -> u32="WaitForSingleObject"
+    fn close(id:u64) -> i32="CloseHandle"
+}
+pub fn tray(path:str,pid:u32,check:bool) -> u8 needs {Tray,Graphics,Desktop,std.sys.Fs,std.sys.Clock} {
+    let hwnd=Graphics.create(0,c"STATIC",c"Cueframe",0x80000000,0,0,1,1,0,0,0,0)
+    if hwnd==0 {return 1}
+    defer {let _=Graphics.destroy(hwnd)}
+    let info=Icon {window:hwnd,icon:Tray.icon(0,32512)}
+    if info.icon==0 {return 2}
+    let menu=Tray.create()
+    if menu==0 {return 3}
+    defer {let _=Tray.destroy(menu)}
+    let names=["Record or finish","Record screen","Record area","Record window","Take screenshot","Paste latest","Open latest","Library","Settings","Quit Cueframe"]
+    let ops=["record","screen","area","window","quick","paste","latest","library","settings","quit"]
+    for i in 0..names.len() {
+        provide {std.mem.Arena} {
+            if Tray.append(menu,0,i+1,std.ffi.CStr.from_str(names[i]) ?? return 4)==0 {return 4}
+        }
+    }
+    let added=Tray.notify(0,mut info)!=0
+    defer {if added {let _=Tray.notify(2,mut info)}}
+    if !added && !check {return 5}
+    let parent=if check {0u64} else {Tray.parent(0x100000,0,pid)}
+    defer {if parent!=0 {let _=Tray.close(parent)}}
+    if check {let _=Tray.post(hwnd,info.message,1,0x202)}
+    let message=Message {}
+    let dir=std.path.parent(path) ?? "."
+    let ticks:u64=0
+    while check || (std.sys.Fs.exists(dir) ?? false) {
+        if parent!=0 && Tray.wait(parent,0)==0 {break}
+        while Graphics.read(mut message,0,0,0,1)!=0 {
+            if message.message==info.message && message.word==1 {
+                let op:u32=0
+                if message.param==0x202 {op=1}
+                if message.param==0x205 {
+                    let p=Point {}
+                    let _=Desktop.cursor(mut p)
+                    let _=Tray.focus(hwnd)
+                    op=Tray.select(menu,0x102,p.x,p.y,0,hwnd,0)
+                    let _=Tray.post(hwnd,0,0,0)
+                }
+                if op>0 && op.to_u64()<=ops.len() {
+                    if check {return if ops[op.to_u64()-1]=="record" {0} else {6}}
+                    std.sys.Fs.write_atomic(path,ops[op.to_u64()-1]) ?? return 7
+                }
+            } else {let _=Graphics.dispatch(mut message)}
+        }
+        ticks+=1
+        if check && ticks>50 {return 8}
+        std.sys.Clock.sleep(std.time.millis(35))
+    }
+    0
+}

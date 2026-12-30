@@ -139,11 +139,13 @@ pub fn main() -> u8 {
         if s.win || s.linux {prefs.target=prefs.target%3}
         s.prefs=prefs
         if args.len()==2 && args[0]=="--tray" {s.channel=args[1].clone()}
-        let ipc=if s.linux && !snapshot {cueframe.scratch()} else {""}
+        let ipc=if (s.linux || s.win) && !snapshot {cueframe.scratch()} else {""}
         defer {if !ipc.is_empty() {cueframe.discard(ipc)}}
         if !ipc.is_empty() {
             let path=std.path.join(ipc,"command")
-            if cueframe.launch(cueframe.sibling("cueframe-panel"),[path.clone(),std.path.join(cueframe.assets(),"cueframe.png"),"${std.sys.Process.pid()}"],"","") {s.channel=path}
+            if s.win {
+                if cueframe.launch(cueframe.sibling("cueframe-win"),["tray",path.clone(),"${std.sys.Process.pid()}"],"","") {s.channel=path}
+            } else if cueframe.launch(cueframe.sibling("cueframe-panel"),[path.clone(),std.path.join(cueframe.assets(),"cueframe.png"),"${std.sys.Process.pid()}"],"","") {s.channel=path}
         }
         if !snapshot {
             populate(mut s)

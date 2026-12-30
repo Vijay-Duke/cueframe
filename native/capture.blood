@@ -74,27 +74,65 @@ pub fn select_window(list:u64) -> u64 needs {Cocoa} {
 pub fn intersect(p:objc.CgPoint,r:objc.CgRect) -> bool {
     p.x>=r.origin.x && p.y>=r.origin.y && p.x<r.origin.x+r.size.width && p.y<r.origin.y+r.size.height
 }
-priv fn pick_area(rect:objc.CgRect) -> objc.CgRect needs {Cocoa} {
-    let panel = Cocoa.window(msg(cls(c"NSPanel"),c"alloc"),sel(c"initWithContentRect:styleMask:backing:defer:"),flip(rect),128,2,false)
-    set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
-    set(panel,c"setLevel:",1001)
-    let _ = Cocoa.real(panel,sel(c"setAlphaValue:"),0.40)
-    let _ = msg(panel,c"orderFrontRegardless")
-    defer set(panel,c"orderOut:",0)
-    let p = pointer()
-    let drawing = false
+priv fn drag_rect(start:objc.CgPoint,end:objc.CgPoint,frame:objc.CgRect) -> objc.CgRect {
+    if !intersect(start,frame) {return objc.CgRect.zero()}
+    let x=std.num.clamp(end.x,frame.origin.x,frame.origin.x+frame.size.width)
+    let y=std.num.clamp(end.y,frame.origin.y,frame.origin.y+frame.size.height)
+    objc.CgRect.new(std.num.min(start.x,x),std.num.min(start.y,y),(x-start.x).abs(),(y-start.y).abs())
+}
+test "a reverse drag on the left screen clips to the display where it began" {
+    let r=objc.CgRect.new(-1440.0,-300.0,1440.0,900.0)
+    let start=objc.CgPoint {x:-200.0,y:100.0}
+    let box=drag_rect(start,objc.CgPoint {x:-600.0,y:-500.0},r)
+    assert box.origin.x== -600.0 && box.origin.y== -300.0
+    assert box.size.width==400.0 && box.size.height==400.0
+    let edge=drag_rect(start,objc.CgPoint {x:40.0,y:720.0},r)
+    assert edge.size.width==200.0 && edge.size.height==500.0
+}
+priv fn pick_area(displays:u64,only:u64) -> objc.CgRect needs {Cocoa} {
+    let panels:Vec<u64> = []
+    defer dismiss(panels)
+    for i in 0..msg(displays,c"count") {
+        if only!=0 && only!=i+1 {continue}
+        let rect=Cocoa.frame(at(displays,i),sel(c"frame"))
+        let panel=floating(rect,false)
+        set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
+        let _=Cocoa.real(panel,sel(c"setAlphaValue:"),0.36)
+        panels.push(panel)
+    }
+    if panels.is_empty() {return objc.CgRect.zero()}
+    let frame=objc.CgRect.zero()
+    let start=pointer()
+    let preview:u64=0
+    defer set(preview,c"orderOut:",0)
+    let was_down=Cocoa.down(0,0)
     loop {
-        if Cocoa.key(0,53) { return objc.CgRect.zero() }
-        let q = pointer()
-        if Cocoa.down(0,0) && !drawing { p=q;drawing=true }
-        if drawing {
-            let box = objc.CgRect.new(std.num.min(p.x,q.x),std.num.min(p.y,q.y),(p.x-q.x).abs(),(p.y-q.y).abs())
-            if !Cocoa.down(0,0) {
-                if intersect(p,rect) && intersect(q,rect) && box.size.width>20.0 && box.size.height>20.0 { return box }
+        if Cocoa.key(0,53) {return objc.CgRect.zero()}
+        let q=pointer()
+        let down=Cocoa.down(0,0)
+        if down && !was_down && preview==0 {
+            for i in 0..msg(displays,c"count") {
+                if only!=0 && only!=i+1 {continue}
+                let rect=Cocoa.frame(at(displays,i),sel(c"frame"))
+                if !intersect(q,rect) {continue}
+                frame=rect
+                start=q
+                preview=floating(objc.CgRect.new(q.x,q.y,1.0,1.0),true)
+                let layer=msg(msg(preview,c"contentView"),c"layer")
+                set(layer,c"setBorderColor:",msg(msg(cls(c"NSColor"),c"systemMintColor"),c"CGColor"))
+                let _=Cocoa.real(layer,sel(c"setBorderWidth:"),3.0)
+                break
+            }
+        }
+        if preview!=0 {
+            let box=drag_rect(start,q,frame)
+            if !down {
+                if box.size.width>20.0 && box.size.height>20.0 {return box}
                 return objc.CgRect.zero()
             }
-            if box.size.width>4.0 && box.size.height>4.0 { Cocoa.position(panel,sel(c"setFrame:display:"),flip(box),true) }
+            if box.size.width>4.0 && box.size.height>4.0 {Cocoa.position(preview,sel(c"setFrame:display:"),flip(box),true)}
         }
+        was_down=down
         pause(12.0)
     }
 }
@@ -149,6 +187,12 @@ pub fn capture(args:Vec<str>) -> u8 needs {Scroll,Phone,Cocoa,Tray,Services,Perm
         let displays = msg(share,c"displays")
         let mouse = pointer()
         let display = std.num.parse_u64(flag(args,"--display")) ?? 0
+        let area=objc.CgRect.zero()
+        if args.contains("--area") {
+            area=pick_area(displays,display)
+            if area.size.width<20.0 {return 11}
+            mouse=objc.CgPoint {x:area.origin.x+area.size.width/2.0,y:area.origin.y+area.size.height/2.0}
+        }
         for i in 0..msg(displays,c"count") {
             let screen = at(displays,i)
             let frame = Cocoa.frame(screen,sel(c"frame"))
@@ -175,7 +219,7 @@ pub fn capture(args:Vec<str>) -> u8 needs {Scroll,Phone,Cocoa,Tray,Services,Perm
                         values[0]+values[2]>frame.size.width || values[1]+values[3]>frame.size.height { return 3 }
                     rect=objc.CgRect.new(frame.origin.x+values[0],frame.origin.y+values[1],values[2],values[3])
                 } else {
-                    rect=pick_area(frame)
+                    rect=area
                     if rect.size.width<20.0 {return 11}
                     let values:Vec<f64> = [rect.origin.x-frame.origin.x,rect.origin.y-frame.origin.y,rect.size.width,rect.size.height]
                     std.sys.Fs.write_atomic(path,std.json.encode(values)) ?? return 3
