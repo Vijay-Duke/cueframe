@@ -260,6 +260,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if s.win {
             let text=request(cueframe.sibling("cueframe"),["inspect",latest])
             if text.is_empty() || !sh.clipboard_write(text) {s.notice="Clipboard unavailable";return []}
+            let _=request(cueframe.sibling("cueframe-win"),["attach",std.path.join(latest,"contact-sheet.png")])
             let _=request(cueframe.sibling("cueframe-win"),["paste"])
             s.notice="Latest brief on clipboard"
             return []

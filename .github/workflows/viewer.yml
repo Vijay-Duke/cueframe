@@ -26,7 +26,15 @@ jobs:
           path: build/cueframe-viewer.exe
 
   linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -39,9 +47,9 @@ jobs:
           scripts/appimage.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: cueframe-AppImage
+          name: cueframe-AppImage-${{ matrix.arch }}
           path: build/*.AppImage
       - uses: actions/upload-artifact@v4
         with:
-          name: cueframe-viewer-Linux
+          name: cueframe-viewer-Linux-${{ matrix.arch }}
           path: build/cueframe-viewer

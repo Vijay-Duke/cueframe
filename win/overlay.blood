@@ -12,6 +12,7 @@ pub struct Message {
     reserved:u32=0
 }
 extern service Graphics {
+    fn move_to(hwnd:u64,x:i32,y:i32,w:i32,h:i32,redraw:i32) -> i32 = "MoveWindow"
     fn create(ex:u32,name:std.ffi.CStr,title:std.ffi.CStr,style:u32,x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,instance:u64,param:u64) -> u64 = "CreateWindowExA"
     fn show(hwnd:u64,cmd:i32) -> i32 = "ShowWindow"
     fn exclude(hwnd:u64,mode:u32) -> i32 = "SetWindowDisplayAffinity"
@@ -84,14 +85,15 @@ pub fn selection(a:Point,b:Point,w:i32,h:i32) -> Rect {
     Rect {left:std.num.clamp(std.num.min(a.x,b.x),0,w),top:std.num.clamp(std.num.min(a.y,b.y),0,h),
         right:std.num.clamp(std.num.max(a.x,b.x),0,w),bottom:std.num.clamp(std.num.max(a.y,b.y),0,h)}
 }
-pub fn pick(w:i32,h:i32,mode:str) -> Rect needs {Graphics,Desktop,std.sys.Clock} {
-    let full=Rect {right:w,bottom:h}
+pub fn pick(full:Rect,mode:str,mut window:u64) -> Rect needs {Graphics,Desktop,Shell,std.sys.Clock} {
+    let w=full.right-full.left
+    let h=full.bottom-full.top
     if mode=="display" {return full}
     let area_mode=mode=="region"
     let hwnd=surface(full,area_mode)
     if hwnd==0 {return Rect {}}
     defer {let _=Graphics.destroy(hwnd)}
-    let rect=full
+    let rect=Rect {right:w,bottom:h}
     let origin=Point {}
     let dragging=false
     let ready=false
@@ -102,17 +104,19 @@ pub fn pick(w:i32,h:i32,mode:str) -> Rect needs {Graphics,Desktop,std.sys.Clock}
         let down=Desktop.held(1)<0
         if !down {ready=true}
         if area_mode {
+            p.x-=full.left
+            p.y-=full.top
             if ready && down && !dragging {origin=p;dragging=true}
             if dragging {
                 rect=selection(origin,p,w,h)
-                if !down {return rect}
+                if !down {return Rect {left:rect.left+full.left,right:rect.right+full.left,top:rect.top+full.top,bottom:rect.bottom+full.top}}
             }
         } else {
             let id=Graphics.root(Graphics.from_point(p),2)
             let frame=Rect {}
             if id!=0 && id!=hwnd && Desktop.bounds(id,mut frame)!=0 {
-                rect=selection(Point {x:frame.left,y:frame.top},Point {x:frame.right,y:frame.bottom},w,h)
-                if Desktop.held(13)<0 {return rect}
+                rect=selection(Point {x:frame.left-full.left,y:frame.top-full.top},Point {x:frame.right-full.left,y:frame.bottom-full.top},w,h)
+                if Desktop.held(13)<0 {window=id;return client_rect(id)}
             }
         }
         render(hwnd,w,h,Stroke {},if area_mode {"  Drag a region   |   Esc cancels  "} else {"  Hover a window and press Enter   |   Esc cancels  "},rect)

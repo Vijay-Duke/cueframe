@@ -185,14 +185,20 @@ pub fn main() -> u8 {
                     for i in 0..s.include.len() {s.include[i]=i==s.active}
                     s.paths=false
                 }
-                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac {
+                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac || s.win {
                     let folder=cueframe.scratch()
                     if folder.is_empty() {"Clipboard unavailable"} else {
                         let out=std.path.join(folder,"sheet.png")
                         let info=request(cueframe.sibling("cueframe"),share_args(s,out,true))
-                        let reply=if info.is_empty() {""} else {pick(["clipboard",brief_text(s),out])}
+                        let reply=if info.is_empty() {""} else if s.win {
+                            if sh.clipboard_write(brief_text(s)) {
+                                let cmd=std.sys.command(cueframe.sibling("cueframe-win"))
+                                cmd.args=["attach",out.clone()]
+                                if (try std.sys.Process.run(cmd)).is_ok() {"copied"} else {"text"}
+                            } else {""}
+                        } else {pick(["clipboard",brief_text(s),out])}
                         cueframe.discard(folder)
-                        if reply=="copied" {"Copied sheet and brief"} else {"Could not copy selection"}
+                        if reply=="copied" {"Copied sheet and brief"} else if reply=="text" {"Copied text only"} else {"Could not copy selection"}
                     }
                 } else if sh.clipboard_write(brief_text(s)) {"Copied to clipboard"} else {"Clipboard unavailable"}
                 if s.one {s.include=old;s.paths=paths;s.one=false}

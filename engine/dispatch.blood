@@ -3,7 +3,7 @@ namespace cueframe
 pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Stdio,std.sys.Net,http.Client} {
     let args = a.clone()
     let op = args.get_cloned(0) ?? "app"
-    if op == "--version" { return done("Cueframe 0.2.1 · Blood") }
+    if op == "--version" { return done("Cueframe 0.3.0 · Blood") }
     if op == "skill" { return done(std.sys.Fs.read_text(std.path.join(assets(),"SKILL.md")) ?? return bad("Skill unavailable")) }
     if op=="record" && flag(args,"--source")==.Some("desktop") && std.os.target_os()==2 {return native_capture(args)}
     if op == "record" && args.contains("--source") { return after_capture(record_command(args),args) }

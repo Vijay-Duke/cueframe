@@ -89,6 +89,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Screen grab failed" }
           .\cueframe-core.exe verify still.scrawl
           if ($LASTEXITCODE -ne 0) { throw "Invalid screenshot" }
+          Set-Clipboard -Value 'Cueframe integration test'
+          .\cueframe-win.exe attach still.scrawl/contact-sheet.png
+          if ($LASTEXITCODE -ne 0 -or (Get-Clipboard) -ne 'Cueframe integration test') { throw "Combined clipboard failed" }
           .\cueframe-core.exe record --duration 3 --silent --out desktop.scrawl
           if ($LASTEXITCODE -ne 0) { throw "Recording failed" }
           .\cueframe-core.exe verify desktop.scrawl

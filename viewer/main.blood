@@ -265,7 +265,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("folder","Change library folder",low,.Job("folder"))
                             v.button_styled("check","Check releases",low,.Job("releases"))
                         }
-                        v.label_styled("Cueframe 0.2.1   /   Blood",sub)
+                        v.label_styled("Cueframe 0.3.0   /   Blood",sub)
                     }
                 } else {
                 v.label_styled(if s.mode==1 {"Search recordings"} else {"Search words, time or action"},sub)
@@ -306,7 +306,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                     v.button_styled("only",if chosen(s)==[f.index] {"All frames"} else {"Only this"},low,.Field("only"))
                 }
                 v.button_styled("audio",if s.voice { "Narration included" } else { "Narration hidden" },low,.Voice)
-                v.button_box("copy","Copy ${if s.mac {"sheet + "} else {""}}brief  ·  ${ids.len()}",.Fill,.Fixed(44.0),mint,.Copy)
+                v.button_box("copy","Copy ${if s.mac || s.win {"sheet + "} else {""}}brief  ·  ${ids.len()}",.Fill,.Fixed(44.0),mint,.Copy)
                 }
                 }
             }

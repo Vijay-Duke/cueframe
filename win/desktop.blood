@@ -1,0 +1,61 @@
+namespace windows
+
+@repr(C)
+@derive(Copy)
+pub struct Monitor {
+    size:u32=40
+    frame:Rect=Rect {}
+    work:Rect=Rect {}
+    flags:u32=0
+}
+extern service Shell {
+    fn monitor(move p:Point,flags:u32) -> u64 = "MonitorFromPoint"
+    fn info(id:u64,mut data:Monitor) -> i32 = "GetMonitorInfoA"
+    fn client(id:u64,mut box:Rect) -> i32 = "GetClientRect"
+    fn origin(id:u64,mut p:Point) -> i32 = "ClientToScreen"
+    fn clipboard(id:u64) -> i32 = "OpenClipboard"
+    fn close() -> i32 = "CloseClipboard"
+    fn register(name:std.ffi.CStr) -> u32 = "RegisterClipboardFormatA"
+    fn publish(format:u32,handle:u64) -> u64 = "SetClipboardData"
+    fn available(format:u32) -> i32 = "IsClipboardFormatAvailable"
+    fn allocate(flags:u32,n:u64) -> u64 = "GlobalAlloc"
+    fn lock(block:u64) -> u64 = "GlobalLock"
+    fn unlock(block:u64) -> i32 = "GlobalUnlock"
+    fn free(block:u64) -> u64 = "GlobalFree"
+    fn copy(addr:u64,@ptr data:[u8],n:u64) -> u64 = "memcpy"
+}
+
+pub fn display() -> Rect needs {Desktop,Shell} {
+    let p=Point {}
+    let info=Monitor {}
+    if Desktop.cursor(mut p)!=0 && Shell.info(Shell.monitor(p,2),mut info)!=0 {return info.frame}
+    Rect {right:Desktop.metric(0),bottom:Desktop.metric(1)}
+}
+pub fn client_rect(id:u64) -> Rect needs {Shell} {
+    let p=Point {}
+    let r=Rect {}
+    if id==0 || Shell.client(id,mut r)==0 || Shell.origin(id,mut p)==0 {return Rect {}}
+    Rect {left:p.x,top:p.y,right:p.x+r.right,bottom:p.y+r.bottom}
+}
+
+// The viewer has already written Unicode text. Add the registered PNG format
+// to the same clipboard without emptying it or assuming ownership of the text.
+pub fn attach_png(path:str) -> bool needs {std.sys.Fs,Shell} {
+    let stat=std.sys.Fs.stat(path) ?? return false
+    if stat.kind!=.File || stat.len>33554432 {return false}
+    let data=std.sys.Fs.read(path) ?? return false
+    if data.len()<8 || data.slice(0,8)!=[137u8,80,78,71,13,10,26,10] {return false}
+    let fmt=Shell.register(c"PNG")
+    if fmt==0 || Shell.clipboard(0)==0 {return false}
+    defer {let _=Shell.close()}
+    if Shell.available(13)==0 {return false}
+    let block=Shell.allocate(2,data.len())
+    if block==0 {return false}
+    let addr=Shell.lock(block)
+    if addr==0 {let _=Shell.free(block);return false}
+    let _=Shell.copy(addr,data,data.len())
+    let _=Shell.unlock(block)
+    if Shell.publish(fmt,block)==0 {let _=Shell.free(block);return false}
+    Shell.available(fmt)!=0 && Shell.available(13)!=0
+}
+
