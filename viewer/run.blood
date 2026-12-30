@@ -95,6 +95,7 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
             break
         }
         let command=read_command(s.channel)
+        if rec && s.linux && (command=="ink" || command=="mark") {let _=cueframe.save("$stop.action",command)}
         if command=="record" || command=="quit" {s.pending="record"}
         if command=="quit" {keep=false}
         if rec && s.pending=="record" && ms>400 {let _=cueframe.save(stop,"finish");finished=true}
@@ -188,6 +189,7 @@ pub fn main() -> u8 {
             if snapshot {return if sh.screenshot(args[2]) {0} else {4}}
             if !sh.poll_inputs(40,mut events,mut scene,mut s,ui.OutlineText {}) {break}
             let command=read_command(s.channel)
+            if s.linux && !s.channel.is_empty() && cueframe.file("${s.channel}.bound") {s.notice=read_command("${s.channel}.bound")}
             if command=="quit" {break}
             if !command.is_empty() {
                 if command=="settings" || command.starts_with("settings-") {

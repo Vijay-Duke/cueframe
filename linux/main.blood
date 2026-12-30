@@ -34,7 +34,14 @@ pub fn main() -> u8 {
                 if r.w<20 || r.h<20 {return 11}
                 src.push(" ! videocrop left=${r.x} top=${r.y} right=${root.w-r.w-r.x} bottom=${root.h-r.h-r.y}")
             }
-            return record(src,args[0],duration,args[2],mic,still,r,0)
+            // A window stream may not expose global coordinates. Never map it
+            // to a guessed monitor. Display streams use XWayland coordinates.
+            let controls=if !still && d!=0 && mode!="window" {d} else {0}
+            if controls!=0 {
+                if mode!="region" {r=geometry(d,X.root(d))}
+                observe(d)
+            }
+            return record(src,args[0],duration,args[2],mic,still,r,controls)
         }
         if d==0 {return 2}
         let r=select(d,mode)

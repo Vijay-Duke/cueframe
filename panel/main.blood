@@ -51,15 +51,21 @@ extern service X {
 }
 priv fn skipped(d:u64,e:u64) -> i32 {let _=d;let _=e;0}
 pub fn main() -> u8 {
-    provide {std.sys.Host,Gtk,X} {
+    provide {std.sys.Host,Gtk,X,Bus} {
         let args=std.os.args()
+        if args==["portal-paste"] {return paste_once()}
         if args.len()<2 || Gtk.init(0,0)==0 {return 1}
         let pid=std.num.parse_u64(args.get_cloned(2) ?? "0") ?? 0
         let path=args[0]
         let dir=std.path.parent(path) ?? return 1
         let menu=Gtk.menu()
-        let names=["Record or finish","Paste latest","Take screenshot","Record area","Record window","Open latest","Library","Settings","Quit Cueframe"]
-        let commands=["record","paste","quick","area","window","latest","library","settings","quit"]
+        let wayland=!(std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty()
+        let names:Vec<str> = ["Record or finish","Paste latest","Take screenshot","Record area","Record window","Open latest","Library","Settings","Quit Cueframe"]
+        let commands:Vec<str> = ["record","paste","quick","area","window","latest","library","settings","quit"]
+        if wayland {
+            for title in ["Toggle drawing","Mark this moment","Enable desktop shortcuts"] {names.push(title.clone())}
+            for name in ["ink","mark","enable"] {commands.push(name.clone())}
+        }
         let buttons:Vec<u64> = []
         for i in 0..names.len() {
             let row=provide {std.mem.Arena} {Gtk.row(std.ffi.CStr.from_str(names[i]) ?? return 2)}
@@ -87,6 +93,7 @@ pub fn main() -> u8 {
                 for flags in [9u32,11,25,27] {let _=X.grab(d,key.to_i32(),flags,X.root(d),0,1,1)}
             }
         }
+        let bus:u64=0
         let event=Key {}
         let message="$path.clip"
         while std.sys.Fs.exists(dir) ?? false {
@@ -100,7 +107,17 @@ pub fn main() -> u8 {
             if d!=0 && X.next(d,2,mut event)!=0 {
                 for i in 0..keys.len() {if keys[i]==event.code {op=i+1}}
             }
-            if op>0 {std.sys.Fs.write_atomic(path,commands[op-1]) ?? break}
+            if wayland && (op==12 || (std.sys.Fs.exists("$path.bind") ?? false)) {
+                std.sys.Fs.remove("$path.bind") ?? ()
+                if bus==0 {bus=register_keys()}
+                std.sys.Fs.write_atomic("$path.bound",if bus==0 {"Unavailable or denied"} else {"Desktop shortcuts enabled"}) ?? break
+                op=0
+            }
+            if bus!=0 && Gtk.load(bus,c"shortcut")!=0 {
+                op=Gtk.load(bus,c"shortcut")
+                Gtk.store(bus,c"shortcut",0)
+            }
+            if op>0 && op<=commands.len() {std.sys.Fs.write_atomic(path,commands[op-1]) ?? break}
             if std.sys.Fs.exists(message) ?? false {
                 let brief=std.sys.Fs.read_text(message) ?? break
                 provide {std.mem.Arena} {

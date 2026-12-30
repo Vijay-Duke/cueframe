@@ -1,7 +1,7 @@
 name: Build Blood viewer
 on:
   push:
-    paths: ['panel/**', 'linux/**', 'tests/linux.sh', 'tests/portal.*', 'tests/pulse.sh', 'viewer/**', 'core/**', 'engine/**', 'scripts/appimage.sh', 'scripts/viewer.py', '.github/workflows/viewer.yml']
+    paths: ['panel/**', 'linux/**', 'tests/linux.sh', 'tests/portal.*', 'tests/pulse.sh', 'tests/shortcuts.*', 'viewer/**', 'core/**', 'engine/**', 'scripts/appimage.sh', 'scripts/viewer.py', '.github/workflows/viewer.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +47,8 @@ jobs:
           (cd linux && ../scripts/blood test && ../scripts/blood build -o ../build/cueframe-linux)
           (cd panel && ../scripts/blood build -o ../build/cueframe-panel)
           timeout 120 xvfb-run -a dbus-run-session tests/linux.sh
-          timeout 100 dbus-run-session tests/portal.sh
+          timeout 100 xvfb-run -a dbus-run-session tests/portal.sh
+          timeout 40 xvfb-run -a dbus-run-session tests/shortcuts.sh
           (
             export XDG_RUNTIME_DIR=$(mktemp -d)
             pulseaudio --start --exit-idle-time=-1

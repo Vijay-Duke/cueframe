@@ -289,7 +289,11 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                                 v.button_styled("permission","Screen recording access",low,.Job("permission"))
                                 v.button_styled("accessibility","Accessibility for paste",low,.Job("accessibility"))
                             } else if s.win {v.label_styled("Allow microphone access in Windows.",sub)}
-                            else {v.label_styled("Wayland asks before sharing.",sub)}
+                            else {
+                                v.label_styled("Wayland asks before sharing.",sub)
+                                v.button_styled("portal-keys","Enable Wayland shortcuts",low,.Job("portal-keys"))
+                                v.label_styled("Alt Shift I toggles drawing. M marks a moment.",sub)
+                            }
                         } else if s.pane==4 {
                             if s.mac {v.button_styled("install","Install command-line tool",low,.Job("install"))}
                             v.label_styled("OpenCode session",green)

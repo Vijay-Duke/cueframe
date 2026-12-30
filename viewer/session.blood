@@ -192,6 +192,11 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         s.notice=pin.error.clone()
         populate(mut s)
     }
+    if job=="portal-keys" && !s.channel.is_empty() {
+        let _=cueframe.save("${s.channel}.bind","request")
+        s.notice="Choose shortcuts in your desktop dialog"
+        return []
+    }
     if job=="folder" {
         let path=pick(["folder"])
         if !path.is_empty() { s.prefs.folder=path;s.pending="prefs" }
@@ -320,6 +325,7 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
             if !text.is_empty() && linux_copy(s.channel,std.path.join(latest,"contact-sheet.png"),text) {
                 s.notice="Copied sheet and brief"
                 if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() {let _=cueframe.launch("xdotool",["key","--clearmodifiers","ctrl+v"],"","")}
+                else {let _=cueframe.launch(cueframe.sibling("cueframe-panel"),["portal-paste"],"","")}
             } else {s.notice="Clipboard unavailable"}
             return []
         }

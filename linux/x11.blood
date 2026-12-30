@@ -9,6 +9,9 @@ pub struct Box {x:i32=0,y:i32=0,w:i32=0,h:i32=0,id:u64=0,mode:str="display"}
 extern service X {
     fn open(id:u64) -> u64="XOpenDisplay"
     fn close(id:u64) -> i32="XCloseDisplay"
+    fn atom(d:u64,name:std.ffi.CStr,only:i32) -> u64="XInternAtom"
+    fn property(d:u64,w:u64,atom:u64,kind:u64,format:i32,mode:i32,mut data:u64,count:i32) -> i32="XChangeProperty"
+    fn destroy(d:u64,id:u64) -> i32="XDestroyWindow"
     fn root(d:u64) -> u64="XDefaultRootWindow"
     fn query(d:u64,id:u64,mut root:u64,mut child:u64,mut x:i32,mut y:i32,mut a:i32,mut b:i32,mut mask:u32) -> i32="XQueryPointer"
     fn size(d:u64,id:u64,mut root:u64,mut x:i32,mut y:i32,mut w:i32,mut h:i32,mut border:i32,mut depth:i32) -> i32="XGetGeometry"
@@ -107,7 +110,29 @@ pub fn select(d:u64,mode:str) -> Box needs {X,std.sys.Clock} {
         std.sys.Clock.sleep(std.time.millis(16))
     }
 }
+// The tinted XWayland input plane is present only in explicit drawing mode.
+// Outside it the overlay has an empty input shape, so clicks pass through.
+pub fn toggle_ink(d:u64,r:Box,mut log:Log,mut state:Tracking) needs {X} {
+    finish(mut log,mut state)
+    state.held=false
+    if state.plane!=0 {
+        let _=X.destroy(d,state.plane)
+        state.plane=0
+    } else if r.w>0 && r.h>0 {
+        state.plane=X.layer(d,X.root(d),r.x,r.y,r.w.to_u32(),r.h.to_u32(),0,0,0x17152b)
+        let attrs=Attributes {}
+        let _=X.change(d,state.plane,512,mut attrs)
+        let alpha:u64=0x19000000
+        let _=X.property(d,state.plane,X.atom(d,c"_NET_WM_WINDOW_OPACITY",0),6,32,0,mut alpha,1)
+        let _=X.raise(d,state.plane)
+        if state.overlay!=0 {let _=X.raise(d,state.overlay)}
+        if state.bar!=0 {let _=X.raise(d,state.bar)}
+    }
+    state.refresh=0
+    let _=X.flush(d)
+}
 pub struct Tracking {
+    plane:u64=0
     bar:u64=0,gc:u64=0,left:i32=0,top:i32=0,refresh:u64=0
     held:bool=false,marked:bool=false,undo:bool=false,click:Click=Click {},line:Stroke=Stroke {},next:u64=0,pin:u64=0,overlay:u64=0,clear:u64=0
 }
@@ -132,7 +157,7 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
     }
     if t>=s.refresh {
         let _=X.erase(d,s.bar)
-        let label="REC   ${t/1000}s"
+        let label=if s.plane!=0 {"INK   ${t/1000}s"} else {"REC   ${t/1000}s"}
         provide {std.mem.Arena} {
             let _=X.text(d,s.bar,s.gc,12,21,std.ffi.CStr.from_str(label) ?? return 2,label.len().to_i32())
         }
@@ -147,7 +172,7 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
         if t>400 && p.x>=s.left+98 {return 1}
         return 0
     }
-    let shift=p.mask & 1 !=0
+    let shift=p.mask & 1 !=0 || s.plane!=0
     let alt=p.mask & 8 !=0
     let marked=shift && alt && pressed(d,109)
     if marked && !s.marked {log.flags.push(t)}
@@ -171,7 +196,9 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
     let down=p.mask & 1280 !=0 || pressed_button==1 || pressed_button==3
     if down && !s.held {s.click=Click {t:t,x:x,y:y}}
     if !down && s.held {
-        if shift {
+        if s.plane!=0 && s.line.pts.len()>=6 {
+            finish(mut log,mut s)
+        } else if shift {
             s.pin+=1
             log.strokes.push(Stroke {t0:s.click.t,t1:t,pin:s.pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
             s.line.pts.clear()
@@ -185,7 +212,7 @@ pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
         }
     }
     s.held=down
-    if shift && !marked && !undo {
+    if shift && (s.plane==0 || down) && !marked && !undo {
         let a=(x*10000.0).to_i64()
         let b=(y*10000.0).to_i64()
         let n=s.line.pts.len()

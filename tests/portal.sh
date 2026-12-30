@@ -21,6 +21,31 @@ ffprobe -v error -show_entries stream=width,height,duration screen/recording.mp4
 test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 screen/recording.mp4)" = "640,400"
 timeout 25 "$rec" "$tmp/window" 2 "" "" window --still
 test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 window/still.png)" = "640,400"
+if [ -n "${DISPLAY:-}" ]; then
+    mkdir draw
+    "$rec" "$tmp/draw" 9 "$tmp/end" "" display &
+    pid=$!
+    for _ in {1..140}; do [ -s draw/unfinished.json ] && break; sleep .05; done
+    test -s draw/unfinished.json
+    printf ink >end.action
+    sleep .2
+    xdotool mousemove 140 180 mousedown 1 sleep .1 mousemove 230 200 sleep .2 mouseup 1 sleep .1
+    xdotool mousemove 150 210 mousedown 1 sleep .1 mouseup 1 sleep .15
+    printf mark >end.action
+    sleep .2
+    printf ink >end.action
+    sleep .2
+    touch end
+    wait "$pid"
+    python3 - <<'PY'
+import json
+doc=json.load(open('draw/unfinished.json'))
+assert any(s['pin'] for s in doc['strokes']),doc
+assert any(len(s['pts'])>=6 for s in doc['strokes']),doc
+assert len(doc['flags'])==1,doc
+PY
+    echo "Portal capture with interactive drawing, pin, and flag passed"
+fi
 touch deny
 status=0
 timeout 10 "$rec" "$tmp/cancel" 2 "" "" display || status=$?

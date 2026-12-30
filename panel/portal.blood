@@ -1,0 +1,101 @@
+namespace indicator
+
+// The tray owns these session-bus subscriptions. Only the desktop portal can
+// send to them. We filter by session as well as sender and request path.
+extern service Bus {
+    fn session(mode:i32,cancel:u64,error:u64) -> u64="g_bus_get_sync"
+    fn unique(bus:u64) -> std.ffi.CStr="g_dbus_connection_get_unique_name"
+    fn parse(kind:u64,text:std.ffi.CStr,end:u64,rest:u64,error:u64) -> u64="g_variant_parse"
+    fn call(bus:u64,name:std.ffi.CStr,path:std.ffi.CStr,iface:std.ffi.CStr,method:std.ffi.CStr,args:u64,result:u64,flags:u32,timeout:i32,cancel:u64,error:u64) -> u64="g_dbus_connection_call_sync"
+    fn listen(bus:u64,name:std.ffi.CStr,iface:std.ffi.CStr,signal:std.ffi.CStr,path:std.ffi.CStr,filter:u64,flags:u32,callback:(u64,u64,u64,u64,u64,u64,u64)->(),data:u64,free:u64) -> u32="g_dbus_connection_signal_subscribe"
+    fn stop(bus:u64,id:u32)="g_dbus_connection_signal_unsubscribe"
+    fn child(obj:u64,i:u64) -> u64="g_variant_get_child_value"
+    fn string(obj:u64,n:u64) -> std.ffi.CStr="g_variant_get_string"
+    fn number(obj:u64) -> u32="g_variant_get_uint32"
+    fn drop(obj:u64)="g_variant_unref"
+}
+priv fn session_path(bus:u64,name:str) -> str needs {Bus} {
+    let unique=Bus.unique(bus).to_str() ?? return ""
+    if unique.len()<2 || !unique.starts_with(":") {return ""}
+    "/org/freedesktop/portal/desktop/$name/${unique[1..unique.len()].clone().replace(".","_")}/cueframe"
+}
+priv fn response(bus:u64,_a:u64,_b:u64,_c:u64,_d:u64,body:u64,_e:u64) needs {Gtk,Bus} {
+    let status=Bus.child(body,0)
+    Gtk.store(bus,c"response",if Bus.number(status)==0 {1} else {2})
+    Bus.drop(status)
+}
+priv fn shortcut(bus:u64,_a:u64,_b:u64,_c:u64,_d:u64,body:u64,_e:u64) needs {Gtk,Bus} {
+    let path=Bus.child(body,0)
+    defer Bus.drop(path)
+    if (Bus.string(path,0).to_str() ?? "")!=session_path(bus,"session") {return}
+    let key=Bus.child(body,1)
+    defer Bus.drop(key)
+    let id=Bus.string(key,0).to_str() ?? ""
+    Gtk.store(bus,c"shortcut",match id {"record"=>1,"paste"=>2,"quick"=>3,"ink"=>10,"mark"=>11,_=>0})
+}
+priv fn invoke(bus:u64,keys:bool,method:std.ffi.CStr,params:str) -> bool needs {Bus} {
+    let data=provide {std.mem.Arena} {Bus.parse(0,std.ffi.CStr.from_str(params) ?? return false,0,0,0)}
+    if data==0 {return false}
+    defer Bus.drop(data)
+    let iface=if keys {c"org.freedesktop.portal.GlobalShortcuts"} else {c"org.freedesktop.portal.RemoteDesktop"}
+    let reply=Bus.call(bus,c"org.freedesktop.portal.Desktop",c"/org/freedesktop/portal/desktop",iface,method,data,0,0,2500,0,0)
+    if reply==0 {return false}
+    Bus.drop(reply)
+    true
+}
+priv fn request(bus:u64,keys:bool,method:std.ffi.CStr,params:str) -> bool needs {Bus,Gtk,std.sys.Clock} {
+    let path=session_path(bus,"request")
+    if path.is_empty() {return false}
+    let sub=provide {std.mem.Arena} {
+        Bus.listen(bus,c"org.freedesktop.portal.Desktop",c"org.freedesktop.portal.Request",c"Response",std.ffi.CStr.from_str(path) ?? return false,0,0,response,0,0)
+    }
+    defer Bus.stop(bus,sub)
+    Gtk.store(bus,c"response",0)
+    if !invoke(bus,keys,method,params) {return false}
+    let start=std.sys.Clock.now()
+    while Gtk.load(bus,c"response")==0 && std.sys.Clock.now()-start<60000000000 {
+        let _=Gtk.step(0,0)
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    Gtk.load(bus,c"response")==1
+}
+priv fn create(bus:u64,keys:bool) -> bool needs {Bus,Gtk,std.sys.Clock} {
+    request(bus,keys,c"CreateSession","({'handle_token': <'cueframe'>, 'session_handle_token': <'cueframe'>},)")
+}
+pub fn register_keys() -> u64 needs {Bus,Gtk,std.sys.Clock} {
+    let bus=Bus.session(2,0,0)
+    if bus==0 || !create(bus,true) {return 0}
+    let session=session_path(bus,"session")
+    let list=""
+    let ids=["record","paste","quick","ink","mark"]
+    let names=["Record or finish","Paste latest","Screenshot","Toggle drawing","Mark this moment"]
+    let triggers=["s","v","4","i","m"]
+    for i in 0..ids.len() {
+        if i>0 {list.push(",")}
+        list.push("('${ids[i]}', {'description': <'${names[i]}'>, 'preferred_trigger': <'ALT+SHIFT+${triggers[i]}'>})")
+    }
+    let sub=Bus.listen(bus,c"org.freedesktop.portal.Desktop",c"org.freedesktop.portal.GlobalShortcuts",c"Activated",c"/org/freedesktop/portal/desktop",0,0,shortcut,0,0)
+    if !request(bus,true,c"BindShortcuts","(objectpath '$session', [$list], '', {'handle_token': <'cueframe'>})") {
+        Bus.stop(bus,sub)
+        return 0
+    }
+    bus
+}
+// A separate short-lived process owns the keyboard grant. Only the four
+// events for a single Ctrl+V can be sent, after a user paste action.
+pub fn paste_once() -> u8 needs {Bus,Gtk,std.sys.Clock} {
+    let bus=Bus.session(2,0,0)
+    if bus==0 || !create(bus,false) {return 1}
+    let id=session_path(bus,"session")
+    if !request(bus,false,c"SelectDevices","(objectpath '$id', {'handle_token': <'cueframe'>, 'types': <uint32 1>})") {return 2}
+    if !request(bus,false,c"Start","(objectpath '$id', '', {'handle_token': <'cueframe'>})") {return 3}
+    std.sys.Clock.sleep(std.time.millis(240))
+    let ok=true
+    for i in 0..4 {
+        if !ok && i<2 {continue}
+        let key:u64=if i==0 || i==3 {65507} else {118}
+        let state:u64=if i<2 {1} else {0}
+        if !invoke(bus,false,c"NotifyKeyboardKeysym","(objectpath '$id', @a{sv} {}, int32 $key, uint32 $state)") {ok=false}
+    }
+    if ok {0} else {4}
+}

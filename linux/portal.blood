@@ -116,6 +116,12 @@ pub fn record(source:str,folder:str,seconds:u64,stop:str,mic:bool,still:bool,spa
             continue
         }
         log.durationMs=t
+        if !stop.is_empty() && (std.sys.Fs.exists("$stop.action") ?? false) {
+            let op=std.sys.Fs.read_text("$stop.action") ?? ""
+            std.sys.Fs.remove("$stop.action") ?? ()
+            if op=="mark" {log.flags.push(t)}
+            if op=="ink" && display!=0 {toggle_ink(display,space,mut log,mut state)}
+        }
         if display!=0 {
             let action=sample(display,space,mut log,mut state)
             if action>0 {cancelled=action==2;break}
