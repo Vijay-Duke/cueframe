@@ -1,6 +1,7 @@
 """Exercise the packaged menu process with a temporary library and its own viewer."""
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -11,9 +12,11 @@ with tempfile.TemporaryDirectory() as tmp:
     work=Path(tmp)
     library=work/"captures"
     library.mkdir()
-    env=dict(os.environ,CUEFRAME_HOME=str(library),TMPDIR=tmp,CUEFRAME_OUTBOX=str(work/"outbox"))
+    env=dict(os.environ,HOME=tmp,CUEFRAME_HOME=str(library),TMPDIR=tmp,CUEFRAME_OUTBOX=str(work/"outbox"))
     result=subprocess.check_output([app/"cueframe","demo"],text=True,env=env).strip()
     assert Path(result).resolve().parent==library.resolve()
+    for i in range(4):
+        shutil.copytree(result, library/f"another-{i}.scrawl")
     proc=subprocess.Popen([app/"cueframe-apple","tray"],env=env)
     try:
         for _ in range(300):
@@ -24,8 +27,8 @@ with tempfile.TemporaryDirectory() as tmp:
             time.sleep(.05)
         assert directory is not None
         path=directory/"command"
-        for action in ["library","recent-0","settings-general","settings-recording","settings-storage",
-                       "settings-permissions","settings-agents","settings-about","latest","quit"]:
+        for action in ["library","recent-4","recent-0","settings-general","settings-recording","settings-storage",
+                       "settings-permissions","settings-agents","settings-about","latest","export-latest","quit"]:
             path.write_text(action)
             for _ in range(300):
                 if not path.exists():break
@@ -33,6 +36,19 @@ with tempfile.TemporaryDirectory() as tmp:
                 time.sleep(.05)
             assert not path.exists(),action
             print("Studio accepted",action)
+            if action=="export-latest":
+                for _ in range(250):
+                    videos=list(work.glob("Movies/Cueframe/*.mp4"))
+                    assert proc.poll() is None
+                    if len(videos)==1:
+                        probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration",
+                            "-of","csv=p=0",videos[0]],capture_output=True,text=True)
+                        if probe.returncode==0 and float(probe.stdout)>8:
+                            break
+                    time.sleep(.1)
+                else:
+                    raise AssertionError("Latest capture was not exported as a playable video")
+                print("Verified menu export",probe.stdout.strip(),"seconds")
         assert proc.wait(timeout=10)==0 and not directory.exists()
     finally:
         if proc.poll() is None:

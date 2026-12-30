@@ -18,11 +18,15 @@ cueframe record --iphone --mirror-preview --duration 40 --silent
 
 Click the highlighted window to pick it. Press L for the window list or use `--window list`. Cabled iPhone recording uses a direct AVFoundation movie with a separate preview. The optional `--mirror-preview` path records the mirror window instead. Physical device behavior has not been verified.
 
-The studio starts silent. CLI recording on macOS requests microphone access by default. Use `--silent` to avoid recording narration. The microphone test uses the system input for six seconds and removes the temporary audio file. `--mic ID` accepts the first column of the input list. Choose one target per command. Screen recordings keep uncropped frames on disk. `--labels` reads supported Accessibility attributes and `--ocr` runs local Tesseract on unlabeled marks. Each can expose private on-screen text.
+The studio starts silent. CLI recording on macOS requests microphone access by default. Use `--silent` to avoid recording narration. The six-second meter reads the selected AVFoundation input without saving audio. Use the Record pane or the mic watch command with --mic ID. Use --live to transcribe microphone buffers during recording. Playback ducking accepts --duck --duck-level 20 for a 20% ceiling and respects manual volume changes. `--mic ID` accepts the first column of the input list. Choose one target per command. Screen recordings keep uncropped frames on disk. `--labels` reads supported Accessibility attributes and `--ocr` uses Vision on Mac and falls back to local Tesseract on unlabeled marks. Each can expose private on-screen text.
 
 Use `--after /absolute/path/to/program` or set `CUEFRAME_AFTER_CAPTURE` to invoke a trusted executable after a successful recording or screenshot. It receives one absolute bundle path. No shell expansion occurs.
 
 When the app is installed, links such as `cueframe://area`, `cueframe://window`, `cueframe://record`, `cueframe://screenshot`, `cueframe://iphone`, `cueframe://screen`, `cueframe://settings`, `cueframe://library` and `cueframe://latest` display a confirmation before acting.
+
+Both cueframe and scrawl schemes accept record-screen, all-in-one, record-area, record-window, record-device, open-latest-capture and open-settings. Append ?tab=agents, general, recording, storage, permissions or about to open a settings pane. Use the Cueframe scheme to avoid ambiguity if both apps are installed.
+
+Enable Capture stack under General for a 12-second floating list of three recent captures. Open, copy, dismiss or drag the file path. Paste latest on Mac uses two paste actions and stops if the clipboard or foreground application changes. Copy in review offers both formats at once. Export latest video writes a full movie to ~/Movies/Cueframe.
 
 ## Speech
 
@@ -35,7 +39,7 @@ cueframe retranscribe latest --hex
 cueframe retranscribe latest --command /absolute/path/to/transcriber
 ```
 
-Apple Speech uses on-device recognition when supported for the current locale. Microphone recordings can fall back to Apple Speech if Hex fails. The optional Mac installer verifies SHA-256 for the [sherpa-onnx engine](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) and [English Parakeet CTC model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) before extraction. The download is about 137 MB and the installed files use about 240 MiB. Those upstream distributions have their own terms. Speech stays on your machine. You can override the installation folder with `CUEFRAME_MODEL_DIR` and point `CUEFRAME_SHERPA` to a compatible executable.
+Apple Speech uses on-device recognition when supported for the current locale. Microphone recordings can fall back to Apple Speech if Hex fails. The optional installer on Mac, Windows x64, Linux x64 and Linux ARM64 verifies SHA-256 for the [sherpa-onnx engine](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) and [English Parakeet CTC model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) before extraction. The download is about 137 MB and the installed files use about 240 MiB. Those upstream distributions have their own terms. Speech stays on your machine. You can override the installation folder with `CUEFRAME_MODEL_DIR` and point `CUEFRAME_SHERPA` to a compatible executable.
 
 Your own transcriber takes a mono 16 kHz WAV path and prints a UTF-8 JSON object. Times are milliseconds. Set `CUEFRAME_TRANSCRIBER` for a persistent custom selection.
 
@@ -80,18 +84,30 @@ cueframe retry
 
 The sender uses the local OpenCode port from its service file or `CUEFRAME_OPENCODE_PORT`. It honors `OPENCODE_PASSWORD` for local authentication. Explicit delivery sends a brief with paths and the original sheet. Use `--reroute` to confirm a change of recipient. A queued retry checks the content digest, port, session, elapsed time and attempt count. The studio polls every 15 seconds. Retry delays grow up to 30 minutes and stop after a day. An ambiguous network failure can produce duplicate delivery.
 
-Add `<script src="http://127.0.0.1:47778/sdk.js"></script>` to a local development page while the receiver is running. Registration is restricted to the configured origin. Supply `--session` instead of `--project` to pin a specific session. The project lookup considers the newest matching unarchived root in the returned list. The selected session stays fixed until you restart the service.
+Add `<script src="http://127.0.0.1:47778/sdk.js"></script>` to a local development page while the receiver is running. Registration is restricted to the configured origin. Supply `--session` instead of `--project` to pin a specific session. The project lookup considers the newest matching unarchived root in the returned list. Project lookup refreshes when the recording ends and before automatic delivery. A stale tab cannot clear a newer tab’s registration. The SDK accepts data-session or data-directory on its script element. Values must agree with the receiver configuration. With --from-page, the page may propose its own destination for manual review only.
 
-For automatic delivery use `--auto-send` on **both** the dev service and the Mac CLI recording. The sender checks page registration when capture ends and after a five-second cancellation period. Create the printed `cancel-send` file to cancel or switch away from the registered page. The studio does not turn this on by default.
+~~~sh
+cueframe route --explain latest --terminal "$PWD" --title "Editor" --save
+cueframe route latest --explain --refresh
+cueframe record --duration 30 --smart --silent
+~~~
+
+On Mac, enabling both **Suggest sessions** and **Accessibility labels** (record --smart --labels) lets the ranker use the focused window title and its Accessibility document at the end of recording. Some applications omit this information. For localhost and 127.0.0.1 URLs with an explicit port it can match the single listening process’s working directory to an OpenCode project. The lookup runs locally through lsof and skips ambiguous listeners. A local project alone can suggest a session but cannot authorize delivery. Try an explicit lookup with `cueframe route --explain latest --url http://localhost:3000`. The saved ranking excludes these raw hints. Disable either switch to skip automatic collection.
+
+The ranking considers root sessions, registered page, supplied terminal folder, app, title, URL, viewed session and transcript. It divides shared word clues across matches. A send recommendation needs at least 95 points and a 15-point lead. Review starts at 40. A recorded recipient takes precedence. The optional saved routing.json contains scores, session IDs and reason labels. Use --refresh to recompute. These scores are recommendations. The Mac smart prompt offers up to three matches. Automatic sends still require an approved registration.
+
+For automatic delivery use `--auto-send` on **both** the dev service and the recording command. The sender checks page registration when capture ends and after a five-second cancellation period. Create the printed `cancel-send` file to cancel or switch away from the registered page. On Mac, Esc or a click on the five-second countdown also cancels. The studio Agents pane provides separate switches for recommendations and automatic delivery. Both default to off.
 
 For an explicitly paired SSH host, use `cueframe send latest --session ses_example --ssh user@agent --dry-run` to inspect the destination. Remove `--dry-run` to copy files and run the remote submission. SSH requires strict host key checking and noninteractive authentication. Install Cueframe on the receiving host’s PATH and configure OpenCode there. This transfers the original movie, audio and timeline when present. Do not share a sensitive capture using this command.
+
+Use --ssh HOST --copy-remote without a session to copy the bundle and print a brief using the remote path. --paste-remote additionally pastes the remote brief into the front app on Mac. The copy-only mode does not invoke a remote agent.
 
 ## iOS and headless ingest
 
 See [CueframeKit](../ios/README.md). The receiver binds to IPv4 loopback. Set `CUEFRAME_INGEST_TOKEN` to a high-entropy printable secret of 32–256 characters. Provide your own trusted HTTPS reverse proxy to expose the ingest path to a physical phone. Only give the setup link and QR code to the intended recipient. They contain the bearer secret.
 
 ```sh
-cueframe link --scheme myapp --url https://capture.example.org --qr setup.png
+cueframe link --scheme myapp --url https://capture.example.org/ingest --qr setup.png
 cueframe serve --port 47777
 cueframe usb --app org.example.MyApp --device DEVICE_ID --watch
 cueframe usb --from-directory ./phone-outbox
@@ -99,4 +115,4 @@ cueframe import movie.mp4 --timeline movie.json
 cueframe import latest
 ```
 
-The last command chooses the most recent MP4 with a matching JSON timeline in Downloads. USB polling uses Xcode’s devicectl and a paired development device. It copies the host app’s `Documents/Cueframe` directory and imports pending files. Source files remain on the device. The ingest service expects `POST /ingest` with a bearer token and a length-delimited binary body. Its first four bytes are the unsigned big-endian length of the UTF-8 JSON timeline. JSON is followed by the MP4. The total limit is 250 MiB. Identical payloads produce one receipt in a library. Receiving does not submit to an agent.
+The last command chooses the most recent MP4 with a matching JSON timeline in Downloads. USB polling uses Xcode’s devicectl and a paired development device. It copies the host app’s `Documents/Cueframe` directory and imports pending files. Source files remain on the device. The ingest service expects `POST /ingest` with a bearer token and a length-delimited binary body. Its first four bytes are the unsigned big-endian length of the UTF-8 JSON timeline. JSON is followed by the MP4. The total limit is 250 MiB. Identical payloads produce one receipt in a library. Receiving defaults to local storage. Explicitly supplying --session to serve or usb requests delivery to that configured local agent. The saved receipt prevents repeated uploads from resending. A queued response means that the local outbox is responsible for retries. With --discover, link also includes detected Tailscale IPv4 and Mac en0/en1 addresses using --https-port (443 by default). Verify that each address belongs to the intended HTTPS proxy and its certificate before sharing a token. Discovery never opens a network listener.

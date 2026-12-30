@@ -2,7 +2,7 @@
 
 Record a screen interaction, mark the problem as it happens, and share only the moments someone needs to reproduce it.
 
-[Download 0.2.1](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.2.1) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
+[Download 0.3.0](https://github.com/Vijay-Duke/cueframe/releases/tag/v0.3.0) · [Command guide](docs/integrations.md) · [iOS SDK](ios/README.md) · [Feature inventory](docs/inventory.md) · [Test coverage](docs/testing.md)
 
 ![Cueframe reviewing an annotated invite dialog with searchable keyframes, evidence selection and sharing controls](docs/viewer.png)
 
@@ -21,22 +21,33 @@ On the supplied example, a single-frame HTML handoff is about **7.2× smaller** 
 
 | Platform | Download | Contents |
 |---|---|---|
-| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
-| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-windows-x64.zip) | Studio, Win32 recording helper and CLI |
-| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/Cueframe-0.2.1-linux-x64.tar.gz) | Studio, CLI and timed X11 capture |
-| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/CueframeKit-0.2.1.xcframework.zip) | Blood library for devices and Apple silicon simulators |
+| Apple silicon, macOS 15+ | [DMG](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-macos-arm64.dmg) · [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-macos-arm64.zip) | Menu bar, studio, recorder and CLI |
+| Windows x64 | [ZIP](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-windows-x64.zip) | Studio, Win32 recording helper and CLI |
+| Linux x64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-linux-x64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-linux-x64.tar.gz) | Studio, indicator, X11 recorder and Wayland portal support |
+| Linux ARM64 | [AppImage](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-linux-arm64.AppImage) · [tarball](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/Cueframe-0.3.0-linux-arm64.tar.gz) | Same Linux preview on ARM64 |
+| iOS arm64 | [XCFramework](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/CueframeKit-0.3.0.xcframework.zip) | Blood library for devices and Apple silicon simulators |
 
-Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.2.1/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
+Verify the downloaded file against [SHA256SUMS.txt](https://github.com/Vijay-Duke/cueframe/releases/download/v0.3.0/SHA256SUMS.txt). The Mac app is ad-hoc signed. It has no Apple notarization and Gatekeeper can block launch. The Windows archive is unsigned. Build from source if you prefer.
 
 **Media requirements.** Install FFmpeg with FFprobe and libx264 for movie recording and processing. HEVC needs libx265. Reviewing existing frames, making reports and opening the included example work without a codec installation. On Mac run `brew install ffmpeg`. QR generation and OCR optionally use `qrencode` and `tesseract`. The [cask](Casks/cueframe.rb) contains the pinned DMG digest. You can tap the project with `brew tap vijay-duke/cueframe https://github.com/Vijay-Duke/cueframe.git` and install with `brew install --cask vijay-duke/cueframe/cueframe`. Review the cask before granting any trust requested by Homebrew. There is also an [Arch build recipe](packaging/arch/PKGBUILD).
 
 On Mac, drag Cueframe into Applications and launch it. Settings can link the CLI to `~/.local/bin`. On Windows, unpack the entire folder and open `cueframe-viewer.exe`. On Linux, make the AppImage executable or unpack the archive and start `./cueframe-viewer`. Keep the shipped executables and assets together.
 
+**Linux preview.** Ubuntu 24.04 users can install the runtime dependencies with the following command. The AppImage includes the four Blood executables. Media libraries, desktop integration and codecs come from the operating system.
+
+~~~sh
+sudo apt install ffmpeg libportal1 libayatana-appindicator3-1 libgtk-3-0t64 libxi6 libxext6 xdotool \
+  gstreamer1.0-x gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly \
+  gstreamer1.0-plugins-bad gstreamer1.0-pipewire gstreamer1.0-pulseaudio xdg-desktop-portal
+~~~
+
+On X11 use **Alt–Shift–S**, **Alt–Shift–4** and **Alt–Shift–V**. Click a window or drag an area. Press **F8** to finish or **Esc** to cancel. The timer and ink can appear in the movie. Wayland displays the system sharing chooser and requires a desktop portal backend and PipeWire. Use the studio to finish and paste manually on Wayland. Native Wayland ink and global shortcuts are unavailable. A region requires XWayland coordinates aligned with the selected display. Prefer window capture on scaled desktops.
+
 The four-step quick tour saves its place. Choose **Restart quick tour** in Settings to repeat it. On Mac, the menu bar’s **Updates…** command opens the release page. If you installed the Homebrew cask in Applications, you can opt into an upgrade on quit at most once a day. Leave it off to manage upgrades yourself.
 
 ## Capture and review
 
-The Mac studio starts with its microphone off. Choose the target beside Record. Grant Screen Recording when macOS prompts. If macOS requires a relaunch, reopen Cueframe. Enable Accessibility only for features that need it, such as pasting into a different application.
+The Mac studio starts with its microphone off. Choose the target beside Record. Grant Screen Recording when macOS prompts. If a grant has not reached the running process, choose Reopen Cueframe from the access check. Enable Accessibility only for features that need it, such as pasting into a different application.
 
 | Mac control | Action |
 |---|---|
@@ -52,7 +63,9 @@ The Mac studio starts with its microphone off. Choose the target beside Record. 
 | Command–Option–Shift–C | Copy one moment without its local path and keep the selection intact |
 | Option–Shift–V | Paste the latest **full capture** into the front app |
 
-On Mac, click a highlighted window to select it, or press **L** for the list. On Windows use **Alt–Shift–S** to start or finish and **Alt–Shift–4** to capture a region. Hover over a window and press Enter to select its visible bounds. Windows records pixels in that rectangle, including any overlapping apps. **F8** also finishes and **Esc** cancels. **Alt–Shift–V** pastes the latest full brief as text.
+On Mac, click a highlighted window to select it, or press **L** for the list. On Windows, left-click the notification icon to record or finish. Right-click for the capture menu. Use **Alt–Shift–S** to start or finish and **Alt–Shift–4** to capture a region. Hover over a window and press Enter to capture its client area with a recent FFmpeg build that supports gdigrab window handles. Screen capture uses the monitor under the pointer. **F8** also finishes and **Esc** cancels. **Alt–Shift–V** offers the original contact sheet and brief on the clipboard. Receiving apps pick the supported format.
+
+On Mac, enabling both **Suggest sessions** and **Accessibility labels** lets Cueframe use the focused window title, document path and local development server directory for session suggestions. A suggestion by itself cannot send a recording.
 
 **Review before sharing.** Covers change image pixels in the selected sheet and HTML report. They are temporary. Check the title, captions and every selected frame separately. The source movie, frames, original sheet, session sends and paste-latest command still contain original material. Never send the original folder when a recipient should see only the reviewed evidence.
 
@@ -85,7 +98,7 @@ python3 tests/integration.py
 scripts/ios.sh
 ```
 
-The full build requires macOS and Xcode. On Linux, use `scripts/blood build -o build/cueframe` after creating `build/`, then `python3 scripts/viewer.py`. For Windows, use the pinned compiler and steps in the [CI workflow](.github/workflows/test.yml). See [verification](docs/testing.md) for the separate live-window and iOS simulator checks.
+The Mac app and iOS SDK builds require macOS and Xcode. On Linux, use `scripts/blood build -o build/cueframe` after creating `build/`, then `python3 scripts/viewer.py`. Build the recorder from the linux directory and the tray from panel using the [desktop workflow](.github/workflows/viewer.yml). For Windows, use the pinned compiler and steps in the [CI workflow](.github/workflows/test.yml). See [verification](docs/testing.md) for the separate live-window and iOS simulator checks.
 
 ## Scope
 

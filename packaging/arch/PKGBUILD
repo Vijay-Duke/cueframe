@@ -1,19 +1,25 @@
 pkgname=cueframe-bin
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Capture and annotate screen feedback'
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url='https://github.com/Vijay-Duke/cueframe'
 license=('MIT')
-depends=('ffmpeg' 'fuse2' 'fontconfig' 'libxkbcommon' 'wayland')
-optdepends=('qrencode: pairing codes' 'tesseract: text under marks')
-source=("Cueframe-${pkgver}-linux-x64.AppImage::${url}/releases/download/v${pkgver}/Cueframe-${pkgver}-linux-x64.AppImage"
-        "LICENSE::${url}/raw/v${pkgver}/LICENSE")
-noextract=("Cueframe-${pkgver}-linux-x64.AppImage")
+depends=('ffmpeg' 'fuse2' 'fontconfig' 'libxkbcommon' 'wayland' 'libportal' 'libxi' 'libxext'
+         'gtk3' 'libayatana-appindicator' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-ugly')
+optdepends=('qrencode: pairing codes' 'tesseract: text under marks' 'xdotool: X11 paste'
+            'gst-plugin-pipewire: Wayland recording' 'gst-plugins-bad: AAC microphone encoding')
+source=("LICENSE::https://raw.githubusercontent.com/Vijay-Duke/cueframe/v${pkgver}/LICENSE")
+source_x86_64=("Cueframe-${pkgver}-linux-x64.AppImage::${url}/releases/download/v${pkgver}/Cueframe-${pkgver}-linux-x64.AppImage")
+source_aarch64=("Cueframe-${pkgver}-linux-arm64.AppImage::${url}/releases/download/v${pkgver}/Cueframe-${pkgver}-linux-arm64.AppImage")
+noextract=("Cueframe-${pkgver}-linux-x64.AppImage" "Cueframe-${pkgver}-linux-arm64.AppImage")
 options=('!strip')
-sha256sums=('9d9eb76f12294d5189b05edd80471af64e2b33523775a686afc811055bd3fbe5'
-            '0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
+sha256sums=('0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
+sha256sums_x86_64=('631985ed9164caa7c63f2eee5a7f8584cf89d6aff3fe1f67472f8a318ced3b1c')
+sha256sums_aarch64=('f1aadc4d382675d42066315c7562ffebf3b739eb810daa7ae29ff743e909ca56')
 package() {
-  install -Dm755 "Cueframe-${pkgver}-linux-x64.AppImage" "$pkgdir/usr/bin/cueframe"
+  local target=x64
+  if [[ $CARCH = aarch64 ]]; then target=arm64; fi
+  install -Dm755 "Cueframe-${pkgver}-linux-$target.AppImage" "$pkgdir/usr/bin/cueframe"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

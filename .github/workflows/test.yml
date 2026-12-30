@@ -43,6 +43,7 @@ jobs:
           scripts/build.sh
           (cd native && ../scripts/blood test)
           python3 tests/integration.py
+          python3 tests/installed.py
           build/Cueframe.app/Contents/MacOS/cueframe-apple tray-check
           build/Cueframe.app/Contents/MacOS/cueframe-apple card-check
           if build/cueframe-apple locked && [[ "$(build/cueframe-apple doctor)" == true ]]; then
