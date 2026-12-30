@@ -3,7 +3,7 @@ namespace cueframe
 // Standalone Blood tools let an agent work without AppKit, a GUI session,
 // microphone access, a native recorder or even the original movie.
 priv fn usage() -> str {
-    r#"Cueframe 0.4.0   |   Screen feedback in Blood
+    r#"Cueframe 0.4.1   |   Screen feedback in Blood
 
   app [BUNDLE]                       Open the studio
   demo [--out DIR]                   Create an example capture

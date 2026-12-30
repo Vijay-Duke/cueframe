@@ -307,7 +307,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("send","Send full bundle to session",low,.Job("send"))
                             v.button_styled("rank","Explain suggested session",low,.Job("rank"))
                         } else {
-                            v.label_styled("Cueframe 0.4.0   /   Blood",green)
+                            v.label_styled("Cueframe 0.4.1   /   Blood",green)
                             v.button_styled("check","Check for Updates…",low,.Job("releases"))
                             v.button_styled("sample","Watch example",low,.Job("sample"))
                         }

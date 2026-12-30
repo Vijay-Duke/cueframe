@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code=root/"native"
     shutil.copytree(base/"native",code,ignore=shutil.ignore_patterns(".blood",".build"))
     patch(code/"main.blood",('if op=="guide" ||',r'''
+            if op=="chip" {return if paste_chip(args[1]) {0} else {11}}
             if op=="replay" {
                 let log=Log {target:Target {mode:"window"}}
                 let ok=monitor(mut log,objc.CgRect.new(100.0,100.0,640.0,480.0),args,args[1],1.0)
@@ -70,6 +71,34 @@ with tempfile.TemporaryDirectory() as tmp:
           ('let event = Services.keyboard(0,9,down)', '''if step==0 && arg(pb,c"dataForType:",ns("public.png"))==0 {return 43}
                 if step==1 && string(arg(pb,c"stringForType:",ns("public.utf8-plain-text")))!=args[1] {return 44}
                 let event = Services.keyboard(0,9,down)'''))
+    # Replace the AX boundary with retained local objects. The real chip,
+    # drag state, target role checks and focus comparison run unchanged.
+    p=code/"services.blood"
+    s=p.read_text().replace("&& paste_chip()", '&& paste_chip("deny")')
+    body=s[s.index("pub fn paste_chip()"):]
+    s=s[:s.index("pub fn paste_chip()")]
+    for old,new in [
+        ("paste_chip()", "paste_chip(mode:str)"),
+        ("let p=pointer()", "let p=objc.CgPoint {x:270.0,y:270.0}"),
+        ("Cocoa.key(0,53)",'mode=="escape"'),
+        ("let q=pointer()", 'let q=objc.CgPoint {x:if mode=="outside" {1.0} else {270.0},y:222.0}'),
+        ("Cocoa.down(0,0)", "(_i==0)"),
+        ("!Services.trusted()", 'mode=="deny"'),
+        ("System.ax_system()", 'msg(cls(c"NSObject"),c"new")'),
+        ("let element:u64=0",'let element=msg(cls(c"NSObject"),c"new")'),
+        ("System.element(system,q.x.to_f32(),q.y.to_f32(),mut element)", "0i32"),
+        ("let role:u64=0", 'let role=msg(ns(mode),c"retain")'),
+        ('System.attribute(element,ns("AXRole"),mut role)', "0i32"),
+        ("Services.pid(element,mut pid)", "0i32"),
+        ('arg(cls(c"NSRunningApplication"),c"runningApplicationWithProcessIdentifier:",pid.to_u64())', 'element'),
+        ('arg(app,c"activateWithOptions:",2)', '1u64'),
+        ('Services.focus(element,ns("AXFocused"),arg(cls(c"NSNumber"),c"numberWithBool:",1))','0i32'),
+        ('let focused:u64=0','let focused=msg(if mode=="AXComboBox" {system} else {element},c"retain")'),
+        ('System.attribute(system,ns("AXFocusedUIElement"),mut focused)','0i32')
+    ]:
+        assert old in body,old
+        body=body.replace(old,new)
+    p.write_text(s+body)
     binary=root/"fixture"
     subprocess.run([base/"scripts/blood","build","-o",binary],cwd=code,check=True)
     def replay(op,*args,expect=0):
@@ -91,6 +120,9 @@ with tempfile.TemporaryDirectory() as tmp:
         switch=root/"temp.switch"
         assert switch.read_text()=="--"+choice
         switch.unlink()
+    for role in ["AXTextField","AXTextArea","AXComboBox","AXButton","deny","outside","escape"]:
+        proc=subprocess.run([binary,"chip",role],timeout=10)
+        assert proc.returncode==(0 if role in ["AXTextField","AXTextArea"] else 11),role
     for extra,expected in [([],0),(["--paste"],0),(["--paste","--conflict"],4)]:
         proc=subprocess.run([binary,"clipboard","Fixture text",base/"assets/cueframe.png",*extra],timeout=10)
         assert proc.returncode==expected

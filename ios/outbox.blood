@@ -35,7 +35,12 @@ priv fn send(base:u64,endpoint:u64,token:u64) -> bool needs {Apple,objc.BlockRun
     let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),bearer,text(c"Authorization"))
     let _=Apple.pair(req,sel(c"setValue:forHTTPHeaderField:"),text(c"application/octet-stream"),text(c"Content-Type"))
     if background()!=0 {return schedule_file(background(),req,file)}
+    // An Objective-C block captures these raw handles as integers. Own
+    // both objects across the timer's autorelease pool until completion.
+    let _=msg(dest,c"retain")
+    let _=msg(file,c"retain")
     let cb=Apple.finished { _blob,response,error =>
+        defer {let _=msg(dest,c"release");let _=msg(file,c"release")}
         let code=msg(response,c"statusCode")
         if error==0 && code>=200 && code<300 && arg(msg(response,c"URL"),c"isEqual:",dest)&1==1 {
             let _=Apple.pair(fs,sel(c"removeItemAtPath:error:"),file,0)
@@ -43,7 +48,11 @@ priv fn send(base:u64,endpoint:u64,token:u64) -> bool needs {Apple,objc.BlockRun
     }
     defer objc.once_block_release(move cb)
     let task=Apple.upload(msg(Apple.cls(c"NSURLSession"),c"sharedSession"),sel(c"uploadTaskWithRequest:fromFile:completionHandler:"),req,url(file),cb)
-    if task==0 {return false}
+    if task==0 {
+        let _=msg(dest,c"release")
+        let _=msg(file,c"release")
+        return false
+    }
     let _=msg(task,c"resume")
     true
 }
