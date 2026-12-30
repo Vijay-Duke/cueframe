@@ -56,6 +56,7 @@ pub struct Review {
     busy:bool = false
     mac:bool = true
     win:bool = false
+    linux:bool = false
 }
 
 priv fn color(value: u32) -> ui.Color {
@@ -123,17 +124,17 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
         v.row("header",ui.Box { gap: 20.0, align: .Center }) { mut v =>
             v.label_styled("CUEFRAME",green)
             v.col("name",ui.Box {w:.Fill}) { mut v => v.label_styled(clip(s.title,49),heading) }
-            if s.mac || s.win { v.button_styled("target",target[s.prefs.target],low,.Field("target")) }
-            v.button_styled("record",if s.busy { "Finish" } else if s.mac || s.win { "●   Record" } else { "●   Record 15 s" },mint,.Job("record"))
-            if s.mac || s.win { v.button_styled("shot","Screenshot",low,.Job("still")) }
+            if s.mac || s.win || s.linux { v.button_styled("target",target[s.prefs.target],low,.Field("target")) }
+            v.button_styled("record",if s.busy { "Finish" } else if s.mac || s.win || s.linux { "●   Record" } else { "●   Record 15 s" },mint,.Job("record"))
+            if s.mac || s.win || s.linux { v.button_styled("shot","Screenshot",low,.Job("still")) }
             v.button_styled("import","Import",low,.Job("import"))
             v.button_styled("settings",if s.mode==2 { "Done" } else { "Settings" },low,.Field("settings"))
         }
         if s.prefs.tour<4 && s.mode==0 {
             let tips=["Select a moment on the right. Press B to compare it with the previous one.",
                 "Drag over the image to hide a detail. Covers apply to shared images and reports.",
-                if s.mac {"Choose a target, then Record. Allow Screen Recording when asked."} else if s.win {"Pick Screen, Area or Window. Press F8 to finish a recording."} else {"On X11, Record captures 15 seconds. Import opens a video from the search field."},
-                if s.mac || s.win {"Hold Shift to draw. Shift-click to pin. Press Esc to cancel."} else {"Export an offline report with just the moments you selected."}]
+                if s.mac {"Choose a target, then Record. Allow Screen Recording when asked."} else if s.win || s.linux {"Pick Screen, Area or Window. Press F8 to finish a recording."} else {"On X11, Record captures 15 seconds. Import opens a video from the search field."},
+                if s.mac || s.win || s.linux {"Hold Shift to draw. Shift-click to pin. Press Esc to cancel."} else {"Export an offline report with just the moments you selected."}]
             v.row("guide",ui.Box {style:tile,pad:ui.Insets.all(8.0),gap:14.0,align:.Center}) {mut v =>
                 v.label_styled("${s.prefs.tour+1} / 4",green)
                 v.col("hint",ui.Box {w:.Fill}) {mut v => v.label_styled(tips[s.prefs.tour],normal)}

@@ -1,0 +1,170 @@
+namespace penguin
+
+@repr(C)
+pub struct Map {a:u64=0,b:u64=0,c:u64=0,d:u64=0}
+@repr(C)
+pub struct Dot {x:i16,y:i16,w:u16,h:u16}
+pub struct Pointer {x:i32=0,y:i32=0,mask:u32=0,id:u64=0}
+pub struct Box {x:i32=0,y:i32=0,w:i32=0,h:i32=0,id:u64=0,mode:str="display"}
+extern service X {
+    fn open(id:u64) -> u64="XOpenDisplay"
+    fn close(id:u64) -> i32="XCloseDisplay"
+    fn root(d:u64) -> u64="XDefaultRootWindow"
+    fn query(d:u64,id:u64,mut root:u64,mut child:u64,mut x:i32,mut y:i32,mut a:i32,mut b:i32,mut mask:u32) -> i32="XQueryPointer"
+    fn size(d:u64,id:u64,mut root:u64,mut x:i32,mut y:i32,mut w:i32,mut h:i32,mut border:i32,mut depth:i32) -> i32="XGetGeometry"
+    fn keys(d:u64,mut map:Map) -> i32="XQueryKeymap"
+    fn code(d:u64,sym:u64) -> u8="XKeysymToKeycode"
+    fn layer(d:u64,id:u64,x:i32,y:i32,w:u32,h:u32,b:u32,bg:u64,color:u64) -> u64="XCreateSimpleWindow"
+    fn change(d:u64,id:u64,mask:u64,mut attrs:Attributes) -> i32="XChangeWindowAttributes"
+    fn clear(d:u64,id:u64,kind:i32,x:i32,y:i32,p:u64,n:i32,op:i32,order:i32)="XShapeCombineRectangles"
+    fn shape(d:u64,id:u64,kind:i32,x:i32,y:i32,mut dot:Dot,n:i32,op:i32,order:i32)="XShapeCombineRectangles"
+    fn raise(d:u64,id:u64) -> i32="XMapRaised"
+    fn flush(d:u64) -> i32="XFlush"
+    fn grab(d:u64,id:u64,owner:i32,mask:u32,a:i32,b:i32,confine:u64,cursor:u64,time:u64) -> i32="XGrabPointer"
+    fn release(d:u64,time:u64) -> i32="XUngrabPointer"
+}
+@repr(C)
+pub struct Attributes {
+    a:u64=0,b:u64=0,c:u64=0,d:u64=0,e:u64=0,f:u64=0,g:u64=0,h:u64=0,i:u64=0,j:u64=0,o:u64=0,override_redirect:i32=1,k:i32=0,l:u64=0,m:u64=0,n:u64=0
+}
+pub fn pointer(d:u64) -> Pointer needs {X} {
+    let p=Pointer {}
+    let root:u64=0
+    let a:i32=0
+    let b:i32=0
+    let _=X.query(d,X.root(d),mut root,mut p.id,mut p.x,mut p.y,mut a,mut b,mut p.mask)
+    p
+}
+pub fn geometry(d:u64,id:u64) -> Box needs {X} {
+    let r=Box {}
+    let root:u64=0
+    let a:i32=0
+    let b:i32=0
+    let _=X.size(d,id,mut root,mut r.x,mut r.y,mut r.w,mut r.h,mut a,mut b)
+    r
+}
+pub fn pressed(d:u64,key:u64) -> bool needs {X} {
+    let map=Map {}
+    let _=X.keys(d,mut map)
+    let code=X.code(d,key).to_u64()
+    let bits=match code/64 {0=>map.a,1=>map.b,2=>map.c,_=>map.d}
+    (bits >> (code%64)) & 1 !=0
+}
+pub fn layer(d:u64) -> u64 needs {X} {
+    let r=geometry(d,X.root(d))
+    let id=X.layer(d,X.root(d),0,0,r.w.to_u32(),r.h.to_u32(),0,0,0xf53548)
+    let attrs=Attributes {}
+    let _=X.change(d,id,512,mut attrs)
+    X.clear(d,id,2,0,0,0,0,0,0)
+    X.clear(d,id,0,0,0,0,0,0,0)
+    let _=X.raise(d,id)
+    id
+}
+priv fn dot(d:u64,id:u64,x:i32,y:i32,w:i32,h:i32) needs {X} {
+    let rect=Dot {x:x.to_i16(),y:y.to_i16(),w:w.to_u16(),h:h.to_u16()}
+    X.shape(d,id,0,0,0,mut rect,1,1,0)
+}
+priv fn outline(d:u64,id:u64,r:Box) needs {X} {
+    X.clear(d,id,0,0,0,0,0,0,0)
+    dot(d,id,r.x,r.y,r.w,3)
+    dot(d,id,r.x,r.y,3,r.h)
+    dot(d,id,r.x+r.w-3,r.y,3,r.h)
+    dot(d,id,r.x,r.y+r.h-3,r.w,3)
+    let _=X.flush(d)
+}
+pub fn select(d:u64,mode:str) -> Box needs {X,std.sys.Clock} {
+    if mode=="display" {return geometry(d,X.root(d))}
+    if X.grab(d,X.root(d),0,0,1,1,0,0,0)!=0 {return Box {}}
+    defer {let _=X.release(d,0)}
+    let id=layer(d)
+    defer {X.clear(d,id,0,0,0,0,0,0,0);let _=X.flush(d)}
+    let start=Pointer {}
+    let held=false
+    let r=Box {}
+    loop {
+        if pressed(d,0xff1b) {return Box {}}
+        let p=pointer(d)
+        let down=p.mask & 256 !=0
+        if mode=="window" && p.id!=0 {
+            r=geometry(d,p.id)
+            r.id=p.id
+            r.mode="window"
+            outline(d,id,r)
+            if down || pressed(d,0xff0d) {return r}
+        }
+        if mode=="region" {
+            if down && !held {start=p.clone();held=true}
+            if held {
+                r=Box {x:std.num.min(start.x,p.x),y:std.num.min(start.y,p.y),w:(start.x-p.x).abs(),h:(start.y-p.y).abs(),mode:"region"}
+                if !down {return r}
+                if r.w>4 && r.h>4 {outline(d,id,r)}
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(16))
+    }
+}
+pub struct Tracking {
+    held:bool=false,marked:bool=false,undo:bool=false,click:Click=Click {},line:Stroke=Stroke {},next:u64=0,pin:u64=0,overlay:u64=0,clear:u64=0
+}
+pub fn finish(mut log:Log,mut state:Tracking) {
+    if state.line.pts.len()>=6 {state.line.t1=log.durationMs;log.strokes.push(state.line.clone())}
+    state.line.pts.clear()
+}
+pub fn sample(d:u64,r:Box,mut log:Log,mut s:Tracking) -> u8 needs {X,Buttons} {
+    let t=log.durationMs
+    if pressed(d,0xff1b) {return 2}
+    if t>400 && pressed(d,0xffc5) {return 1}
+    let p=pointer(d)
+    let shift=p.mask & 1 !=0
+    let alt=p.mask & 8 !=0
+    let marked=shift && alt && pressed(d,109)
+    if marked && !s.marked {log.flags.push(t)}
+    s.marked=marked
+    let undo=p.mask & 4 !=0 && pressed(d,122)
+    if undo && !s.undo {
+        if !s.line.pts.is_empty() {s.line.pts.clear()}
+        else {let _=log.strokes.pop() ?? Stroke {}}
+        s.clear=1
+    }
+    s.undo=undo
+    if s.overlay==0 {s.overlay=layer(d)}
+    if s.clear>0 && t>=s.clear {X.clear(d,s.overlay,0,0,0,0,0,0,0);s.clear=0}
+    let x=(p.x-r.x).to_f64()/r.w.to_f64()
+    let y=(p.y-r.y).to_f64()/r.h.to_f64()
+    if x<0.0 || x>=1.0 || y<0.0 || y>=1.0 {s.held=false;finish(mut log,mut s);return 0}
+    if t>=s.next {log.cursor.push([t.to_f64(),x,y]);s.next=t+100}
+    let pressed_button=button(d)
+    if pressed_button==4 || pressed_button==5 || pressed_button==6 || pressed_button==7 {
+        log.events.push(Click {kind:"scroll",t:t,x:x,y:y})
+    }
+    let down=p.mask & 1280 !=0 || pressed_button==1 || pressed_button==3
+    if down && !s.held {s.click=Click {t:t,x:x,y:y}}
+    if !down && s.held {
+        if shift {
+            s.pin+=1
+            log.strokes.push(Stroke {t0:s.click.t,t1:t,pin:s.pin,pts:[(x*10000.0).to_i64(),(y*10000.0).to_i64(),0]})
+            s.line.pts.clear()
+            dot(d,s.overlay,p.x-10,p.y-10,20,20)
+            s.clear=t+600
+        } else {
+            if (x-s.click.x).abs()+(y-s.click.y).abs()>0.015 {
+                s.click.kind="drag";s.click.t1=t;s.click.x0=s.click.x;s.click.y0=s.click.y;s.click.x1=x;s.click.y1=y
+            }
+            log.events.push(s.click.clone())
+        }
+    }
+    s.held=down
+    if shift && !marked && !undo {
+        let a=(x*10000.0).to_i64()
+        let b=(y*10000.0).to_i64()
+        let n=s.line.pts.len()
+        if n==0 {s.line.t0=t}
+        if n==0 || s.line.pts[n-3]!=a || s.line.pts[n-2]!=b {
+            if alt && n>3 {s.line.pts=s.line.pts.slice(0,3)}
+            s.line.pts.push(a);s.line.pts.push(b);s.line.pts.push((t-s.line.t0).to_i64())
+            dot(d,s.overlay,p.x-3,p.y-3,7,7)
+            s.clear=t+650
+        }
+    } else {finish(mut log,mut s)}
+    0
+}

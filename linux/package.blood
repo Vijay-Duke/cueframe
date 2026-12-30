@@ -1,0 +1,8 @@
+Package {
+    name:"penguin"
+    entry:"penguin.main"
+    ffi:Ffi {
+        symbols:["X*","xdp_*","g_*","gst_*","cueframe_*","close","chdir","memcpy"]
+        linux: Link {libs:["X11","Xext","Xi","portal","glib-2.0","gobject-2.0","gstreamer-1.0"]}
+    }
+}

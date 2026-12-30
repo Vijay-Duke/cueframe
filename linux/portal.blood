@@ -1,0 +1,134 @@
+namespace penguin
+
+// Portal callbacks run on the GLib context owned by this one-shot helper.
+// The first call creates the session. The second opens the desktop chooser.
+extern service Portal {
+    fn portal() -> u64 = "xdp_portal_new"
+    fn create(id:u64,types:u32,flags:u32,cursor:u32,persist:u32,token:u64,cancel:u64,callback:(u64,u64,u64) -> (),data:u64)="xdp_portal_create_screencast_session"
+    fn created(id:u64,result:u64,error:u64) -> u64 = "xdp_portal_create_screencast_session_finish"
+    fn start(id:u64,parent:u64,cancel:u64,cb:(u64,u64,u64) -> (),data:u64)="xdp_session_start"
+    fn started(id:u64,result:u64,error:u64) -> i32 = "xdp_session_start_finish"
+    fn streams(id:u64) -> u64 = "xdp_session_get_streams"
+    fn open(id:u64) -> i32 = "xdp_session_open_pipewire_remote"
+    fn close_session(id:u64) = "xdp_session_close"
+    fn release(id:u64) = "g_object_unref"
+    fn store(id:u64,key:std.ffi.CStr,value:u64)="g_object_set_data"
+    fn load(id:u64,key:std.ffi.CStr) -> u64="g_object_get_data"
+    fn event_loop(parent:u64,active:i32) -> u64="g_main_loop_new"
+    fn run(id:u64)="g_main_loop_run"
+    fn quit(id:u64)="g_main_loop_quit"
+    fn destroy(id:u64)="g_main_loop_unref"
+    fn poll(id:u64,block:i32) -> i32="g_main_context_iteration"
+    fn count(data:u64) -> u64="g_variant_n_children"
+    fn child(data:u64,index:u64) -> u64="g_variant_get_child_value"
+    fn number(data:u64) -> u32="g_variant_get_uint32"
+    fn unref(data:u64)="g_variant_unref"
+    fn close(fd:i32) -> i32="close"
+}
+priv fn created(id:u64,result:u64,token:u64) needs {Portal} {
+    let session=Portal.created(id,result,0)
+    Portal.store(id,c"session",session)
+    Portal.quit(token)
+}
+priv fn started(id:u64,result:u64,token:u64) needs {Portal} {
+    if Portal.started(id,result,0)!=0 {Portal.store(id,c"ready",1)}
+    Portal.quit(token)
+}
+
+pub fn authorize(portal:u64,window:bool) -> u64 needs {Portal} {
+    let token=Portal.event_loop(0,0)
+    defer Portal.destroy(token)
+    Portal.create(portal,if window {2} else {1},0,2,0,0,0,created,token)
+    Portal.run(token)
+    let session=Portal.load(portal,c"session")
+    if session==0 {return 0}
+    Portal.start(session,0,0,started,token)
+    Portal.run(token)
+    if Portal.load(session,c"ready")==0 {
+        Portal.close_session(session)
+        Portal.release(session)
+        return 0
+    }
+    session
+}
+pub fn node(session:u64) -> u32 needs {Portal} {
+    let streams=Portal.streams(session)
+    if streams==0 || Portal.count(streams)!=1 {return 0}
+    let stream=Portal.child(streams,0)
+    defer Portal.unref(stream)
+    let value=Portal.child(stream,0)
+    defer Portal.unref(value)
+    Portal.number(value)
+}
+
+extern service Video {
+    fn init(argc:u64,argv:u64)="gst_init"
+    fn parse(text:std.ffi.CStr,mut error:u64) -> u64="gst_parse_launch"
+    fn bus(id:u64) -> u64="gst_element_get_bus"
+    fn state(id:u64,value:i32) -> i32="gst_element_set_state"
+    fn eos() -> u64="gst_event_new_eos"
+    fn send(id:u64,evt:u64) -> i32="gst_element_send_event"
+    fn wait(bus:u64,duration:u64,mask:u32) -> u64="gst_bus_timed_pop_filtered"
+    fn drop_message(id:u64)="gst_message_unref"
+    fn chdir(path:std.ffi.CStr) -> i32="chdir"
+}
+pub fn pipeline(source:str,mic:bool,still:bool) -> str {
+    if still {return "$source ! videoconvert ! pngenc snapshot=true ! filesink location=still.png"}
+    let s="$source ! queue ! videoconvert ! videorate ! video/x-raw,framerate=24/1,format=I420 ! x264enc speed-preset=veryfast tune=zerolatency ! queue ! mux. mp4mux name=mux ! filesink location=recording.mp4"
+    if mic {s.push(" pulsesrc ! audioconvert ! audioresample ! voaacenc ! queue ! mux.")}
+    s
+}
+pub fn record(source:str,folder:str,seconds:u64,stop:str,mic:bool,still:bool,space:Box,display:u64) -> u8 needs {Video,Portal,X,Buttons,std.sys.Clock,std.sys.Fs} {
+    Video.init(0,0)
+    let error:u64=0
+    let player=provide {std.mem.Arena} {
+        if Video.chdir(std.ffi.CStr.from_str(folder) ?? return 2)!=0 {return 2}
+        Video.parse(std.ffi.CStr.from_str(pipeline(source,mic,still)) ?? return 2,mut error)
+    }
+    if player==0 || error!=0 {return 3}
+    defer Portal.release(player)
+    let bus=Video.bus(player)
+    defer Portal.release(bus)
+    if Video.state(player,4)==0 {return 4}
+    defer {let _=Video.state(player,1)}
+    let log=Log {target:Target {mode:space.mode.clone()}}
+    let first=std.sys.Clock.now()
+    let state=Tracking {}
+    let saved:u64=0
+    let cancelled=false
+    loop {
+        let t=(std.sys.Clock.now()-first)/1000000
+        let _=Portal.poll(0,0)
+        let failure=if still {0} else {Video.wait(bus,0,2)}
+        if failure!=0 {Video.drop_message(failure);return 5}
+        if still {
+            let end=Video.wait(bus,20000000,1)
+            if end!=0 {Video.drop_message(end);log.durationMs=1;break}
+            if t>15000 {return 6}
+            continue
+        }
+        log.durationMs=t
+        if display!=0 {
+            let action=sample(display,space,mut log,mut state)
+            if action>0 {cancelled=action==2;break}
+        }
+        if t>=seconds*1000 || (!stop.is_empty() && (std.sys.Fs.exists(stop) ?? false)) {break}
+        if t>=saved {std.sys.Fs.write_atomic("unfinished.json",std.json.encode(log)) ?? return 7;saved=t+2000}
+        std.sys.Clock.sleep(std.time.millis(16))
+    }
+    if !still {
+        finish(mut log,mut state)
+        if Video.send(player,Video.eos())==0 {return 8}
+        let end=Video.wait(bus,10000000000,1)
+        if end==0 {return 9}
+        Video.drop_message(end)
+    }
+    if cancelled {return 11}
+    std.sys.Fs.write_atomic("unfinished.json",std.json.encode(log)) ?? return 10
+    0
+}
+test "pipeline has no mic input unless requested" {
+    assert !pipeline("videotestsrc",false,false).contains("pulsesrc")
+    assert pipeline("videotestsrc",true,false).contains("pulsesrc")
+    assert pipeline("videotestsrc",true,true).contains("snapshot=true")
+}

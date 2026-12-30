@@ -98,7 +98,7 @@ priv fn swap(mut sh:ui.Window,mut s:Review,path:str) needs {ui.WindowHost,std.sy
     if load(mut sh,path) is .Some(next) {
         for p in s.photos { sh.release_image(p.texture) }
         let prefs=s.prefs.clone()
-        let mac=s.mac;let win=s.win;let channel=s.channel.clone();s=next.clone();s.mac=mac;s.win=win;s.channel=channel
+        let mac=s.mac;let win=s.win;let linux=s.linux;let channel=s.channel.clone();s=next.clone();s.mac=mac;s.win=win;s.linux=linux;s.channel=channel
         s.prefs=prefs
         populate(mut s)
     } else { s.notice="Could not open capture" }
@@ -157,11 +157,19 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     let mac = std.os.target_os()==1
     let dest = std.path.join(location(s.prefs),"cue-${cueframe.unique()}.scrawl")
     if job=="prefs" {
-        if code(s.prefs.record_key)==999 || code(s.prefs.paste_key)==999 {s.notice="Choose a shortcut letter";return []}
+        let previous=cueframe.json_file<Prefs>(prefs_file()) ?? Prefs {}
+        if code(s.prefs.record_key)==999 || code(s.prefs.paste_key)==999 || (s.prefs.paste && s.prefs.record_key==s.prefs.paste_key) {
+            s.notice="Choose two different shortcut letters";s.prefs=previous;return []
+        }
+        if (mac || s.win) && !bindings(mut sh,s.prefs) {
+            let _=bindings(mut sh,previous)
+            s.prefs=previous
+            s.notice="Shortcut unavailable. Restored previous settings."
+            return []
+        }
         std.sys.Fs.make_dir_all(cueframe.default_library()) ?? return []
         if !cueframe.save(prefs_file(),std.json.encode(s.prefs)) { s.notice="Could not save preferences" }
         populate(mut s)
-        if (mac || s.win) && !bindings(mut sh,s.prefs) { s.notice="Shortcut unavailable. Try the Control modifier in settings." }
     }
     if job=="install" || job=="login" {
         let text=pick([job.clone()])
@@ -220,11 +228,12 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     if job=="testmic" {return ["mic","watch"]}
     if job=="model" {return ["speech-model","--parakeet","--install"]}
     if job=="record" || job=="still" || job=="quick" {
-        if s.win {
+        if s.win || s.linux {
             let win_args:Vec<str> = [if job=="record" {"record"} else {"screenshot"},"--out",dest,"--duration","7200"]
             if job=="quick" || s.prefs.target==1 {win_args.push("--area")}
             else if s.prefs.target==2 {win_args.push("--window");win_args.push("pick")}
-            if !s.prefs.device.trim().is_empty() {win_args.push("--mic");win_args.push(s.prefs.device.clone())}
+            if s.linux && s.prefs.mic {win_args.push("--mic");win_args.push("default")}
+            else if !s.prefs.device.trim().is_empty() {win_args.push("--mic");win_args.push(s.prefs.device.clone())}
             return win_args
         }
         if !mac { return ["record",dest,"--source","x11","--duration","15"] }

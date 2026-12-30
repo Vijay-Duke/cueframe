@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package the two Blood executables and first-run sample in a Type 2 AppImage.
+# Package the three Blood executables and first-run sample in a Type 2 AppImage.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$(mktemp -d)
@@ -15,7 +15,7 @@ curl -fLsS --retry 3 -H "Accept: application/octet-stream" \
   "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o "$stage/runtime" ||
   curl -fLsS --retry 3 "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$runtime" -o "$stage/runtime"
 echo "$digest  $stage/runtime" | sha256sum -c -
-cp -R assets docs LICENSE build/{cueframe,cueframe-viewer} "$stage/AppDir/"
+cp -R assets docs LICENSE build/{cueframe,cueframe-viewer,cueframe-linux} "$stage/AppDir/"
 cp assets/cueframe.png "$stage/AppDir/"
 cat > "$stage/AppDir/AppRun" <<'RUN'
 #!/bin/sh

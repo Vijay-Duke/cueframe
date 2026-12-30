@@ -25,7 +25,7 @@ priv fn change(mut s:Review,name:str) {
                 "advance" => s.prefs.tour=std.num.min(4,s.prefs.tour+1),
                 "skip" => s.prefs.tour=4,
                 "reset" => {s.prefs.record_key="s";s.prefs.paste_key="v";s.prefs.alt=false;s.prefs.paste=true},
-                "target" => s.prefs.target=(s.prefs.target+1)%(if s.win {3} else {5}),
+                "target" => s.prefs.target=(s.prefs.target+1)%(if s.win || s.linux {3} else {5}),
                 "template" => s.prefs.mode=(s.prefs.mode+1)%4,
                 "mic" => s.prefs.mic=!s.prefs.mic,
                 "labels" => s.prefs.labels=!s.prefs.labels,
@@ -69,7 +69,7 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
     let events=Vec.filled<ui.engine.HostEvent>(64,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
     let start=std.sys.Clock.now()
     let keep=true
-    if rec && (s.mac || s.win) {sh.set_visible(false)}
+    if rec && (s.mac || s.win || (s.linux && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty())) {sh.set_visible(false)}
     s.busy=rec
     let finished=false
     loop {
@@ -91,7 +91,7 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
         s.pending=""
     }
     let ok=std.sys.IoChild.wait(move child) ?? .Code {code:1}
-    if rec && (s.mac || s.win) {sh.set_visible(true)}
+    if rec && (s.mac || s.win || (s.linux && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty())) {sh.set_visible(true)}
     s.busy=false
     let result=(std.sys.Fs.read_text(path) ?? "").trim()
     if ok!=(.Code {code:0}) {
@@ -119,7 +119,8 @@ pub fn main() -> u8 {
         let s=load(mut sh,root) ?? load(mut sh,example) ?? return 3
         s.mac=std.os.target_os()==1
         s.win=std.os.target_os()==2
-        if s.win {prefs.target=prefs.target%3}
+        s.linux=!s.mac && !s.win && cueframe.file(cueframe.sibling("cueframe-linux"))
+        if s.win || s.linux {prefs.target=prefs.target%3}
         s.prefs=prefs
         if args.len()==2 && args[0]=="--tray" {s.channel=args[1].clone()}
         if !snapshot {

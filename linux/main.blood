@@ -1,0 +1,71 @@
+namespace penguin
+
+pub fn main() -> u8 {
+    provide {std.sys.Host,X,Buttons,Portal,Video} {
+        let args=std.os.args()
+        if args.len()<5 {return 1}
+        let mode=args[4]
+        let duration=std.num.parse_u64(args[1]) ?? return 1
+        let still=args.contains("--still")
+        let mic=!args[3].is_empty()
+        if duration<1 || duration>7200 {return 1}
+        if mode=="fixture" {return record("videotestsrc is-live=true",args[0],duration,args[2],false,still,Box {},0)}
+        let wayland=!(std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty()
+        let d=X.open(0)
+        defer {if d!=0 {let _=X.close(d)}}
+        if wayland {
+            let portal=Portal.portal()
+            if portal==0 {return 2}
+            defer Portal.release(portal)
+            let session=authorize(portal,mode=="window")
+            if session==0 {return 11}
+            defer {Portal.close_session(session);Portal.release(session)}
+            let stream=node(session)
+            if stream==0 {return 2}
+            let fd=Portal.open(session)
+            if fd<0 {return 2}
+            defer {let _=Portal.close(fd)}
+            let src="pipewiresrc fd=$fd path=$stream do-timestamp=true"
+            let r=Box {mode:mode.clone()}
+            if mode=="region" {
+                if d==0 {return 2}
+                let root=geometry(d,X.root(d))
+                r=select(d,mode)
+                if r.w<20 || r.h<20 {return 11}
+                src.push(" ! videocrop left=${r.x} top=${r.y} right=${root.w-r.w-r.x} bottom=${root.h-r.h-r.y}")
+            }
+            return record(src,args[0],duration,args[2],mic,still,r,0)
+        }
+        if d==0 {return 2}
+        let r=select(d,mode)
+        if r.w<20 || r.h<20 {return 11}
+        let src="ximagesrc use-damage=false show-pointer=true"
+        if mode=="window" {src.push(" xid=${r.id}")}
+        else {src.push(" startx=${r.x} starty=${r.y} endx=${r.x+r.w-r.w%2-1} endy=${r.y+r.h-r.h%2-1}")}
+        if !still {observe(d)}
+        record(src,args[0],duration,args[2],mic,still,r,d)
+    }
+}
+@derive(std.Json)
+pub struct Stroke {t0:u64=0,t1:u64=0,pts:Vec<i64> = [],pin:u64=0}
+@derive(std.Json)
+pub struct Click {
+    kind:str="click",t:u64=0,t1:u64=0,x:f64=0.0,y:f64=0.0,x0:f64=0.0,y0:f64=0.0,x1:f64=0.0,y1:f64=0.0
+}
+@derive(std.Json)
+pub struct Surface {bounds:Vec<i64>,frontmost:bool=true}
+@derive(std.Json)
+pub struct Snapshot {t:u64,windows:Vec<Surface>}
+@derive(std.Json)
+pub struct Target {mode:str="display",app:str="Linux"}
+@derive(std.Json)
+pub struct Log {
+    durationMs:u64=0
+    target:Target=Target {}
+    video:str="recording.mp4"
+    events:Vec<Click> = []
+    strokes:Vec<Stroke> = []
+    windows:Vec<Snapshot> = []
+    cursor:Vec<Vec<f64>> = []
+    flags:Vec<u64> = []
+}

@@ -1,0 +1,41 @@
+namespace penguin
+
+// XGenericEventCookie lives in the 24-long XEvent union on both LP64 targets.
+@repr(C)
+pub struct Cookie {
+    a:u64=0,b:u64=0,c:u64=0,d:u64=0,extension:i32=0,kind:i32=0,serial:u64=0,data:u64=0
+    p1:Map=Map {},p2:Map=Map {},p3:Map=Map {},p4:Map=Map {},pad:u64=0
+}
+@repr(C)
+pub struct ButtonMask {device:i32=1,length:i32=4,mask:u64}
+extern service Buttons {
+    fn version(d:u64,mut major:i32,mut minor:i32) -> i32="XIQueryVersion"
+    fn watch(d:u64,id:u64,mut spec:ButtonMask,n:i32) -> i32="XISelectEvents"
+    fn dup(mut bits:u32,n:u64) -> u64="g_memdup2"
+    fn free(p:u64)="g_free"
+    fn next(d:u64,kind:i32,mut event:Cookie) -> i32="XCheckTypedEvent"
+    fn get(d:u64,mut event:Cookie) -> i32="XGetEventData"
+    fn release(d:u64,mut event:Cookie)="XFreeEventData"
+    fn read(mut value:i32,src:u64,n:u64) -> u64="memcpy"
+}
+pub fn observe(d:u64) needs {Buttons,X} {
+    let major:i32=2
+    let minor:i32=0
+    if Buttons.version(d,mut major,mut minor)!=0 {return}
+    let bits:u32=1<<15
+    let mask=ButtonMask {mask:Buttons.dup(mut bits,4)}
+    let _=Buttons.watch(d,X.root(d),mut mask,1)
+    Buttons.free(mask.mask)
+}
+pub fn button(d:u64) -> i32 needs {Buttons} {
+    let evt=Cookie {}
+    while Buttons.next(d,35,mut evt)!=0 {
+        if evt.kind!=15 || Buttons.get(d,mut evt)==0 {continue}
+        defer Buttons.release(d,mut evt)
+        if evt.data==0 {continue}
+        let value:i32=0
+        let _=Buttons.read(mut value,evt.data+56,4)
+        return value
+    }
+    0
+}
