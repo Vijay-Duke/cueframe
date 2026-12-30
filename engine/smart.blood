@@ -1,0 +1,138 @@
+namespace cueframe
+
+@derive(std.Json)
+priv struct Score {session:str,clues:u64=0,activity:u64=0,reasons:Vec<str> = []}
+@derive(std.Json)
+priv struct Ranking {action:str="keep",session:str="",ladder:Vec<Score> = []}
+priv fn contains_token(text:str,key:str) -> bool {
+    if key.len()<3 || key.len()>128 {return false}
+    let value=std.text.lower(text)
+    let pattern=std.text.lower(key)
+    for word in ["desktop","safari","chrome","terminal","application","localhost","example","window","loading","search","chat","button"] {
+        if pattern==word {return false}
+    }
+    if value==pattern {return true}
+    let tokens=" ${value.replace("/"," ").replace("."," ").replace(","," ").replace("-"," ").replace(":"," ").replace("_"," ")} "
+    tokens.contains(" $pattern ")
+}
+priv fn award(mut row:Score,reason:str,value:u64) {
+    if value>0 {row.clues+=value;row.reasons.push("$reason +$value")}
+}
+priv fn active_session(row:Session) -> bool {
+    !row.parentID.is_some() && !row.time.archived.is_some() && destination(Delivery {session:row.id.clone()}).error.is_empty()
+}
+priv fn folder_of(row:Session) -> str {
+    if row.location is .Some(loc) {loc.directory.clone()} else {row.directory.clone()}
+}
+priv fn mentions(row:Session,text:str) -> bool {
+    let parts=folder_of(row).replace("\\","/").split("/")
+    contains_token(text,parts[parts.len()-1]) || contains_token(text,row.title)
+}
+priv fn rank(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i64) -> Ranking {
+    if doc.destination is .Some(recorded) {
+        if destination(Delivery {session:recorded.session.clone()}).error.is_empty() {
+            return Ranking {action:"recorded",session:recorded.session.clone()}
+        }
+    }
+    let result=Ranking {}
+    let terminal=flag(args,"--terminal") ?? ""
+    let texts=[doc.target.app.clone(),flag(args,"--title") ?? "",doc.transcript.text.clone(),flag(args,"--url") ?? ""]
+    let values:[u64;4]=[50,40,25,40]
+    let names=["application","window","speech","URL"]
+    let counts:Vec<u64> = [0,0,0,0]
+    for row in rows {
+        if !active_session(row) {continue}
+        for i in 0..4 {if mentions(row,texts[i]) {counts[i]+=1}}
+    }
+    for row in rows {
+        if !active_session(row) {continue}
+        let entry=Score {session:row.id.clone()}
+        let folder=folder_of(row)
+        if page.session==row.id {award(mut entry,"active page",100)}
+        else if !folder.is_empty() && folder==page.project {award(mut entry,"project",95)}
+        if !terminal.is_empty() && !folder.is_empty() && (terminal==folder || terminal.starts_with("$folder/")) {award(mut entry,"terminal",70)}
+        if flag(args,"--viewed")==.Some(row.id.clone()) {award(mut entry,"viewed",70)}
+        for i in 0..4 {
+            if counts[i]>0 && mentions(row,texts[i]) {award(mut entry,names[i],values[i]/counts[i])}
+        }
+        if entry.clues==0 {continue}
+        if row.time.updated>0 && row.time.updated<=now {
+            let age=now-row.time.updated
+            entry.activity=if age<300000 {20} else if age<1800000 {12} else if age<7200000 {5} else {0}
+        }
+        result.ladder.push(entry)
+    }
+    result.ladder.sort_by {a,b => (b.clues*100+b.activity).cmp(a.clues*100+a.activity)}
+    if result.ladder.is_empty() {return result}
+    let best=result.ladder[0].clone()
+    let clear=true
+    for i in 1..result.ladder.len() {
+        let other=result.ladder[i]
+        if best.clues+best.activity<other.clues+other.activity+15 {clear=false}
+    }
+    result.session=best.session.clone()
+    if best.clues>=95 && clear {result.action="send"}
+    else if best.clues>=40 {result.action="offer"}
+    result
+}
+pub fn explain(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock,http.Client} {
+    let doc=json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("Missing manifest")
+    let path=std.path.join(root,"routing.json")
+    if !args.contains("--refresh") && !args.contains("--short") && !args.contains("--save") && args.len()<=3 {
+        if json_file<Ranking>(path) is .Some(previous) {return done(std.json.encode(previous))}
+    }
+    let page=std.json.decode<Route>(current_route().text) ?? Route {origin:"",session:""}
+    let options=if doc.destination.is_some() {done("[]")} else {sessions("")}
+    if !options.error.is_empty() {return options}
+    let rows=std.json.decode<Vec<Session>>(options.text) ?? return bad("Invalid session list")
+    let result=rank(rows,doc,page,args,stamp())
+    let text=std.json.encode(result)
+    if args.contains("--save") && !save(path,text) {return bad("Cannot save ranking")}
+    if args.contains("--short") {
+        if result.ladder.is_empty() {return done(if result.session.is_empty() {"No session matched"} else {"Recorded session ${result.session}"})}
+        return done("${result.action} · ${result.session} · ${result.ladder[0].clues} points · ${result.ladder[0].reasons[0]}")
+    }
+    done(text)
+}
+test "smart routing requires independent evidence and a decisive lead" {
+    let doc=Capture {durationMs:1000,target:Target {app:"Petal"}}
+    let one=Session {id:"ses_one",directory:"/src/petal"}
+    let two=Session {id:"ses_two",directory:"/src/petal"}
+    let tab=Route {origin:"http://localhost:3010",session:"ses_one"}
+    assert rank([one.clone(),two.clone()],doc,tab,[],1000).action=="send"
+    tab.session=""
+    assert rank([one.clone()],doc,tab,[],1000).action=="offer"
+    assert rank([one.clone(),two.clone()],doc,tab,["--terminal","/src/petal"],1000).action=="offer"
+    assert rank([one.clone()],doc,tab,["--terminal","/src/petal"],1000).action=="send"
+    assert rank([],doc,tab,[],1000).action=="keep"
+    doc.destination=.Some(Recipient {session:"ses_old"})
+    assert rank([one.clone()],doc,tab,[],1000).session=="ses_old"
+}
+
+pub fn review_route(root:str,args:Vec<str>,candidate:ResultData,result:ResultData) -> ResultData needs {std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
+    if !result.error.is_empty() {return result.clone()}
+    let registered=std.json.decode<Route>(candidate.text) ?? Route {origin:"",session:""}
+    if args.contains("--smart") {
+        let options=args.clone()
+        options.push("--save")
+        let explanation=explain(root,options)
+        let ranking=std.json.decode<Ranking>(explanation.text) ?? return result.clone()
+        if ranking.action=="keep" || ranking.action=="recorded" {return result.clone()}
+        if ranking.action!="send" || ranking.session!=registered.session || !registered.automatic || !args.contains("--auto-send") {
+            if std.os.target_os()!=1 {std.sys.Stdio.eprintln(explanation.text);return result.clone()}
+            let items:Vec<str> = ["offer"]
+            for item in ranking.ladder {
+                if items.len()>=4 || item.clues<15 {break}
+                items.push(item.session.clone())
+            }
+            let choice=tool(apple_path(),items,"") ?? return result.clone()
+            if !choice.trim().is_empty() && items.contains(choice.trim()) && choice.trim()!="offer" {
+                let sent=send_session(root,["--session",choice.trim(),"--retry"],false)
+                std.sys.Stdio.eprintln(if sent.error.is_empty() {sent.text.clone()} else {sent.error.clone()})
+            }
+            return result.clone()
+        }
+    }
+    if !args.contains("--auto-send") || registered.session.is_empty() {return result.clone()}
+    route_capture(root,args,registered)
+}

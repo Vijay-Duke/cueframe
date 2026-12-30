@@ -70,7 +70,9 @@ pub fn send_session(root:str,args:Vec<str>,resuming:bool) -> ResultData needs {s
     if port < 1 || port>65535 { return bad("Invalid OpenCode port") }
     let key = std.enc.hex_str(std.crypto.sha256("$abs\n$id"))
     let job = std.path.join(outbox(),"$key.json")
-    let digest = std.enc.hex_str(std.crypto.sha256(message.text))
+    let picture=std.sys.Fs.read(sheet) ?? return bad("Cannot read sheet")
+    let image_hash=std.enc.hex_str(std.crypto.sha256(picture))
+    let digest = std.enc.hex_str(std.crypto.sha256("$image_hash\n${message.text}"))
     let now = stamp()
     let state = Receipt { path:abs.clone(),session:id.clone(),port:port,attempts:0,start:now,next:now,digest:digest.clone(),reroute:d.reroute }
     if resuming {
@@ -90,7 +92,7 @@ pub fn send_session(root:str,args:Vec<str>,resuming:bool) -> ResultData needs {s
     if outcome.text == "sent" {
         if file(job) { std.sys.Fs.remove(job) ?? return bad("Sent but failed to clear queue") }
         doc.destination = .Some(Recipient {session:id.clone()})
-        if !save(std.path.join(root,"scrawl.json"),std.json.encode(doc)) { return done("Sent to $id. Unable to store receipt") }
+        if !manifest(root,doc) { return done("Sent to $id. Unable to store receipt") }
         return done("Sent to $id")
     }
     if outcome.text == "queued" && args.contains("--retry") {

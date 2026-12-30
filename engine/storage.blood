@@ -112,6 +112,16 @@ pub fn clean_library(args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Env,
         let decision = cleanup(Storage { age:((stamp()-doc.createdAtMs)/1000).to_u64(),idle:(idle/1000).to_u64(),
             days:days,pinned:exists(std.path.join(root,".pinned")),pending:exists(std.path.join(root,"unfinished.json")) })
         if decision == "keep" { continue }
+        let media:Vec<str> = []
+        if decision!="bundle" {
+            for item in (std.sys.Fs.list(root) ?? []) {
+                let name=item.name
+                if name=="recording.mp4" || name=="recording.mov" || name=="audio.wav" || name=="zoom" || (name.starts_with("zoom-") && name.ends_with(".png") && item.kind==.File) {
+                    media.push(name.clone())
+                }
+            }
+            if media.is_empty() {continue}
+        }
         text.push("$decision $root\n")
         if args.contains("--dry-run") { continue }
         let trash = std.path.join(library(),".Trash")
@@ -121,7 +131,7 @@ pub fn clean_library(args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.Env,
             std.sys.Fs.rename(root,dest) ?? return bad("Cannot move recording to Trash")
         } else {
             if !fresh(dest) { return bad("Cannot create recovery directory") }
-            for name in ["recording.mp4","recording.mov","audio.wav","zoom"] {
+            for name in media {
                 let from = std.path.join(root,name)
                 if exists(from) { std.sys.Fs.rename(from,std.path.join(dest,name)) ?? return bad("Cannot move media") }
             }

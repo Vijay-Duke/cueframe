@@ -7,6 +7,7 @@ priv struct Location {directory:str=""}
 @derive(std.Json)
 priv struct Session {
     id:str
+    title:str=""
     parentID:Option<str> = .None
     directory:str=""
     location:Option<Location> = .None
@@ -14,19 +15,26 @@ priv struct Session {
 }
 @derive(std.Json)
 priv struct Page {data:Vec<Session>}
-pub fn project_session(folder:str) -> ResultData needs {std.sys.Fs,std.sys.Env,http.Client} {
-    if !directory(folder) {return bad("Choose an existing project directory")}
-    let path=fullpath(folder)
+priv fn sessions(path:str) -> ResultData needs {std.sys.Fs,std.sys.Env,http.Client} {
     let options=http.RequestOptions {max_response_bytes:.Some(4194304)}
     if std.sys.Env.var("OPENCODE_PASSWORD") is .Some(secret) {
         if !secret.is_empty() {options.headers.push(("Authorization","Basic ${std.enc.base64_str("opencode:$secret",.Standard)}"))}
     }
     let port=endpoint()
     if port==0 || port>65535 {return bad("Invalid port")}
-    let response=http.Client.get("http://127.0.0.1:$port/api/session?parentID=null&limit=100&directory=${percent(path,false)}",options) ?? return bad("Local OpenCode unavailable")
+    let filter=if path.is_empty() {""} else {"&directory=${percent(path,false)}"}
+    let response=http.Client.get("http://127.0.0.1:$port/api/session?parentID=null&limit=100$filter",options) ?? return bad("Local OpenCode unavailable")
     if response.status!=200 {return bad("Cannot list project sessions")}
     let raw=response.text() ?? return bad("No session list")
     let rows=std.json.decode<Vec<Session>>(raw) ?? (std.json.decode<Page>(raw) ?? return bad("Invalid session list")).data
+    done(std.json.encode(rows))
+}
+pub fn project_session(folder:str) -> ResultData needs {std.sys.Fs,std.sys.Env,http.Client} {
+    if !directory(folder) {return bad("Choose an existing project directory")}
+    let path=fullpath(folder)
+    let response=sessions(path)
+    if !response.error.is_empty() {return response}
+    let rows=std.json.decode<Vec<Session>>(response.text) ?? return bad("Invalid sessions")
     let best=""
     let updated:i64 = -1
     for row in rows {
@@ -56,9 +64,10 @@ pub fn forward(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.P
     if !safe_host(host) {return bad("Specify an SSH host alias, optionally with a username")}
     let doc=json_file<Capture>(std.path.join(root,"scrawl.json")) ?? return bad("No manifest")
     let old=if doc.destination is .Some(d) {d.session.clone()} else {""}
-    let chosen=destination(Delivery {recorded:old,session:flag(args,"--session") ?? "",reroute:args.contains("--reroute")})
+    let copy_only=args.contains("--copy-remote") || args.contains("--paste-remote")
+    let chosen=if copy_only {done("remote paths")} else {destination(Delivery {recorded:old,session:flag(args,"--session") ?? "",reroute:args.contains("--reroute")})}
     if !chosen.error.is_empty() {return chosen}
-    if !args.contains("--session") && !args.contains("--recorded") {return bad("Confirm --session or --recorded")}
+    if !copy_only && !args.contains("--session") && !args.contains("--recorded") {return bad("Confirm --session or --recorded")}
     let target="Cueframe/cue-${unique()}.scrawl"
     if args.contains("--dry-run") {return done("$host:$target → ${chosen.text}")}
     let dir=scratch()
@@ -79,10 +88,22 @@ pub fn forward(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.P
     let base:Vec<str> = ["-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oConnectTimeout=10"]
     let init=base.clone()
     for token in [host.clone(),"umask 077 && mkdir -p Cueframe && mkdir $target"] {init.push(token.clone())}
-    if tool("ssh",init,"").is_none() {return bad("Could not prepare a private folder on the paired host")}
+    if copy_only {init.push("&& pwd -P")}
+    let dir_reply=tool("ssh",init,"") ?? return bad("Could not prepare a private folder on the paired host")
     let copy=base.clone()
     for token in ["-r","bundle/.","$host:$target/"] {copy.push(token.clone())}
     if tool("scp",copy,dir).is_none() {return bad("Copy failed. Inspect $host:$target before retrying")}
+    if copy_only {
+        let path=dir_reply.trim()
+        if !path.starts_with("/") || path.contains("\n") || path.contains("\r") {return bad("Copied to $host:$target. Remote home path unavailable")}
+        let remote="$path/$target"
+        let text=brief(Request {op:"brief",path:remote.clone(),capture:doc.clone()})
+        if !text.error.is_empty() {return text}
+        if args.contains("--paste-remote") {
+            if tool(apple_path(),["paste-text",text.text.clone()],"").is_none() {return bad("Copied to $remote. Could not paste text")}
+        }
+        return text
+    }
     let submit=base.clone()
     submit.push(host.clone())
     submit.push("cueframe send $target --session ${chosen.text} --retry${if args.contains("--reroute") {" --reroute"} else {""}}")
@@ -90,16 +111,21 @@ pub fn forward(root:str,args:Vec<str>) -> ResultData needs {std.sys.Fs,std.sys.P
     done(result.trim())
 }
 
-pub fn route_capture(root:str,args:Vec<str>,route:Route) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
+pub fn route_capture(root:str,args:Vec<str>,route:Route) -> ResultData needs {std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Stdio,http.Client} {
     if !route.automatic || !args.contains("--auto-send") {return done(root)}
     let cancel=std.path.join(root,"cancel-send")
     std.sys.Stdio.eprintln("Sending to ${route.session} in 5 s. Create $cancel to cancel.")
+    if std.os.target_os()==1 {
+        let answer=tool(apple_path(),["countdown",route.session.clone()],"") ?? return done(root)
+        if answer.trim()!="continue" || exists(cancel) {return done(root)}
+    } else {
     for _i in 0..50 {
         if exists(cancel) {return done(root)}
         std.sys.Clock.sleep(std.time.millis(100))
     }
+    }
     let current=std.json.decode<Route>(current_route().text) ?? return done(root)
-    if current.origin!=route.origin || current.session!=route.session || !current.automatic {return done(root)}
+    if current.tab!=route.tab || current.origin!=route.origin || current.session!=route.session || !current.automatic {return done(root)}
     let outcome=send_session(root,["--session",route.session.clone(),"--retry"],false)
     if !outcome.error.is_empty() {std.sys.Stdio.eprintln(outcome.error)}
     done(root)

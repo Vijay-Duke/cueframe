@@ -49,24 +49,24 @@ pub fn still_bundle(root:str) -> ResultData needs {std.sys.Process,std.sys.Clock
     std.sys.Fs.remove(checkpoint) ?? return bad("Cannot finalize capture")
     done(root)
 }
-pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Clock,std.sys.Fs,std.sys.Env,std.sys.Stdio,http.Client} {
-    let ms = parse_time(flag(args,"--duration") ?? "5") ?? 0
+pub fn native_capture(input_args:Vec<str>) -> ResultData needs {std.sys.Process,std.sys.Clock,std.sys.Fs,std.sys.Env,std.sys.Stdio,http.Client} {
+    let ms = parse_time(flag(input_args,"--duration") ?? "5") ?? 0
     if ms<500 || ms>7200000 { return bad("Use --duration between 0.5 and 7200 seconds") }
-    let root = flag(args,"--out") ?? std.path.join(library(),"cue-${unique()}.scrawl")
+    let root = flag(input_args,"--out") ?? std.path.join(library(),"cue-${unique()}.scrawl")
     let windows=std.os.target_os()==2
     let helper=sibling(if windows {"cueframe-win"} else {"cueframe-linux"})
-    if std.os.target_os()!=1 && file(helper) && (args[0]=="record" || args[0]=="screenshot") {
-        let dir=if args.contains("--source") {args[1].clone()} else {root.clone()}
-        let device=if args.contains("--silent") {""} else {flag(args,"--mic") ?? ""}
-        if args.contains("--iphone") || args.contains("--recent") || args.contains("--display") || (args.contains("--window") && args.contains("--area")) {
+    if std.os.target_os()!=1 && file(helper) && (input_args[0]=="record" || input_args[0]=="screenshot") {
+        let dir=if input_args.contains("--source") {input_args[1].clone()} else {root.clone()}
+        let device=if input_args.contains("--silent") {""} else {flag(input_args,"--mic") ?? ""}
+        if input_args.contains("--iphone") || input_args.contains("--recent") || input_args.contains("--display") || (input_args.contains("--window") && input_args.contains("--area")) {
             return bad("Choose the primary screen, --area or --window pick")
         }
-        if args.contains("--window") && flag(args,"--window")!=.Some("pick") {return bad("Use --window pick to select a window")}
+        if input_args.contains("--window") && flag(input_args,"--window")!=.Some("pick") {return bad("Use --window pick to select a window")}
         if ms<2000 || !fresh(dir) {return bad("Use a fresh directory and at least two seconds")}
-        let mode=if args.contains("--area") {"region"} else if args.contains("--window") {"window"} else {"display"}
+        let mode=if input_args.contains("--area") {"region"} else if input_args.contains("--window") {"window"} else {"display"}
         let cmd=std.sys.command(helper)
-        cmd.args=[fullpath(dir),"${ms/1000}",flag(args,"--stop-file") ?? "",device.clone(),mode]
-        if args[0]=="screenshot" {cmd.args.push("--still")}
+        cmd.args=[fullpath(dir),"${ms/1000}",flag(input_args,"--stop-file") ?? "",device.clone(),mode]
+        if input_args[0]=="screenshot" {cmd.args.push("--still")}
         let child=try {std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true})?} catch {
             e => return bad("Cannot start the capture helper at ${cmd.program} (${e.path})"),
         }
@@ -78,22 +78,20 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
             return bad("Cancelled")
         }
         if status!=(.Code {code:0}) {return bad("Cannot capture the desktop. Check the selected input and installed media plugins.")}
-        if args[0]=="screenshot" {return after_capture(still_bundle(dir),args)}
+        if input_args[0]=="screenshot" {return after_capture(still_bundle(dir),input_args)}
         let options:Vec<str> = ["recover",dir.clone()]
         if !device.is_empty() {options.push("--transcribe")}
-        for a in args {options.push(a.clone())}
+        for a in input_args {options.push(a.clone())}
         let candidate=current_route()
-        let result=after_capture(create_bundle(dir,options),args)
-        if !result.error.is_empty() || !args.contains("--auto-send") {return result}
-        let dest=std.json.decode<Route>(candidate.text) ?? return result
-        return route_capture(dir,args,dest)
+        let result=after_capture(create_bundle(dir,options),input_args)
+        return review_route(dir,input_args,candidate,result)
     }
     if std.os.target_os()!=1 {
         let params:Vec<str> = ["record",root, "--source",if std.os.target_os()==2 { "desktop" } else { "x11" },"--duration","${ms/1000}"]
-        if args[0]=="screenshot" { return bad("This mode requires macOS") }
-        return after_capture(record_command(params),args)
+        if input_args[0]=="screenshot" { return bad("This mode requires macOS") }
+        return after_capture(record_command(params),input_args)
     }
-    let active=args.clone()
+    let active=input_args.clone()
     loop {
     let args=active.clone()
     let targets:u64=0
@@ -121,7 +119,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
             std.sys.Fs.rename(root,std.path.join(dir,"cancelled-${unique()}")) ?? return bad("Cancelled")
             if args.contains("--switch") && (choice=="--area" || choice=="--window" || choice=="--screen" || choice=="--iphone") {
                 let next:Vec<str> = ["record","--switch","--out",root.clone(),"--duration","${ms}ms"]
-                for item in ["--silent","--live","--duck","--labels","--ocr","--clipboard","--auto-send","--no-transcribe","--hex"] {
+                for item in ["--silent","--live","--duck","--labels","--ocr","--clipboard","--auto-send","--smart","--no-transcribe","--hex"] {
                     if args.contains(item) {next.push(item.clone())}
                 }
                 for item in ["--duck-level","--mic","--stop-file","--after","--command"] {
@@ -141,9 +139,7 @@ pub fn native_capture(args:Vec<str>) -> ResultData needs {std.sys.Process,std.sy
     if !args.contains("--silent") { options.push("--transcribe") }
     for a in args { options.push(a.clone()) }
     let result=after_capture(create_bundle(root,options),args)
-    if !result.error.is_empty() || !args.contains("--auto-send") {return result}
-    let dest=std.json.decode<Route>(candidate.text) ?? return result
-    return route_capture(root,args,dest)
+    return review_route(root,args,candidate,result)
     }
 }
 

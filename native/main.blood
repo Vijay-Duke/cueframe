@@ -94,7 +94,7 @@ pub fn main() -> u8 {
             if op=="tray" || op=="tray-check" || op.starts_with("-psn") {return tray(app,op=="tray-check")}
             let _ = msg(app,c"finishLaunching")
             if op=="permission" || op=="accessibility" || op=="card-check" {return access_card(op,op=="card-check")}
-            if op=="mic" && args.contains("watch") {return measure()}
+            if op=="mic" && args.contains("watch") {return measure(flag(args,"--mic"))}
             if op!="screenshot" && op!="record" { return service(args) }
             if args.len()<2 { return 64 }
             if locked() {std.sys.Stdio.eprintln("Unlock this Mac before capturing");return 15}

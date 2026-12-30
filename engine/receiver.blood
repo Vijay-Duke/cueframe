@@ -4,6 +4,9 @@ namespace cueframe
 pub struct Route {
     origin:str
     session:str
+    tab:str=""
+    project:str=""
+    page:bool=false
     automatic:bool = false
     time:i64 = 0
 }
@@ -19,9 +22,14 @@ pub fn valid_origin(value:str) -> bool {
     }
     false
 }
-pub fn current_route() -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock} {
+pub fn current_route() -> ResultData needs {std.sys.Fs,std.sys.Env,std.sys.Clock,http.Client} {
     let row = json_file<Route>(std.path.join(routing_dir(),"active.json")) ?? return bad("No active page")
     if row.time>stamp() || row.time<stamp()-2000 || !valid_origin(row.origin) { return bad("Page registration expired") }
+    if !row.project.is_empty() {
+        let latest=project_session(row.project)
+        if !latest.error.is_empty() {return latest}
+        row.session=latest.text.clone()
+    }
     done(std.json.encode(row))
 }
 priv fn pairing_token() -> Option<str> needs {std.sys.Env} {
@@ -39,8 +47,29 @@ pub fn pairing(args:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Fs,std.sy
         let b = name.byte(i)
         if !std.text.is_ascii_alnum(b) && b!='-' && b!='.' && b!='+' { return bad("Invalid app scheme") }
     }
+    let found:Vec<str> = []
+    if args.contains("--discover") {
+        let port=std.num.parse_u64(flag(args,"--https-port") ?? "443") ?? 0
+        if port==0 || port>65535 {return bad("Invalid HTTPS port")}
+        for iface in ["tailscale","en0","en1"] {
+            let raw=if iface=="tailscale" {tool("tailscale",["ip","-4"],"") ?? ""} else {tool("/usr/sbin/ipconfig",["getifaddr",iface.clone()],"") ?? ""}
+            let addr=raw.trim()
+            let parts=addr.split(".")
+            if parts.len()!=4 {continue}
+            let ok=true
+            for part in parts {
+                let n=std.num.parse_u64(part) ?? 256
+                if n>255 || "$n"!=part {ok=false}
+            }
+            if !ok || addr.starts_with("127.") || addr.starts_with("0.") {continue}
+            let url="https://$addr:$port/ingest"
+            if !found.contains(url) {found.push(url)}
+        }
+        if base.is_empty() && !found.is_empty() {base=found[0].clone()}
+    }
     if (!base.starts_with("https://") && !valid_origin(base)) || base.contains("@") || base.contains("#") || base.contains(" ") || base.len()<=8 { return bad("Supply --url with HTTPS or a loopback simulator address") }
     let link = "$name://scrawl?url=${percent(base,false)}&token=${percent(token,false)}"
+    for url in found {if url!=base {link.push("&url=${percent(url,false)}")}}
     if flag(args,"--session") is .Some(s) { link.push("&session=${percent(s,false)}") }
     if flag(args,"--qr") is .Some(dest) {
         if exists(dest) { return bad("QR path already exists") }
@@ -66,29 +95,51 @@ priv fn header(rx:[u8],req:http.WireRequest,name:str) -> str {
     let start = span.off.to_u64()
     std.text.from_utf8_slice(rx[start..start+span.len.to_u64()]) ?? ""
 }
+@derive(std.Json)
+priv struct Registration {tab:str="",session:str="",directory:str=""}
 priv fn page(rx:[u8],req:http.WireRequest,r:Route,port:u16,client:std.os.Fd) -> bool needs {std.sys.Net,std.sys.Clock,std.sys.Env,std.sys.Fs} {
     let host = "127.0.0.1:$port"
     if header(rx,req,"host")!=host { return false }
     let path = http.target(rx,req.head)
     if req.head.method==.Get && path=="/sdk.js" {
-        let script = "(()=>{if(window.top!==window||location.origin!=='${r.origin}'||window.__cueframe)return;window.__cueframe=true;const ping=()=>fetch('http://$host/'+(document.hasFocus()&&document.visibilityState==='visible'?'focus':'blur'),{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'}).catch(()=>{});ping();addEventListener('focus',ping);addEventListener('blur',ping);setInterval(()=>{if(document.hasFocus())ping()},750)})();"
+        let script = "(()=>{if(window.top!==window||location.origin!=='${r.origin}'||window.__cueframe)return;window.__cueframe=true;const cfg=document.currentScript?.dataset||{},body=JSON.stringify({tab:crypto.randomUUID(),session:cfg.session||'',directory:cfg.directory||''});const ping=()=>fetch('http://$host/'+(document.hasFocus()&&document.visibilityState==='visible'?'focus':'blur'),{method:'POST',body,mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'}).catch(()=>{});ping();addEventListener('focus',ping);addEventListener('blur',ping);setInterval(()=>{if(document.hasFocus())ping()},750)})();"
         respond(client,"200 OK",script,true)
         return true
     }
-    if req.head.method!=.Post || req.body.len!=0 || header(rx,req,"origin")!=r.origin { return false }
+    if req.head.method!=.Post || req.body.len>4096 || header(rx,req,"origin")!=r.origin { return false }
+    let input=Registration {}
+    if req.body.len>0 {
+        let a=req.body.off.to_u64()
+        let raw=std.text.from_utf8_slice(rx[a..a+req.body.len.to_u64()]) ?? return false
+        input=std.json.decode<Registration>(raw) ?? return false
+        if input.tab.is_empty() || input.tab.len()>64 {return false}
+    }
     let active = std.path.join(routing_dir(),"active.json")
     if path=="/focus" {
         let state = r.clone()
+        state.tab=input.tab.clone()
+        if !input.session.is_empty() && !input.directory.is_empty() {return false}
+        if state.page {
+            if !input.session.is_empty() && destination(Delivery {session:input.session.clone()}).error.is_empty() {
+                state.session=input.session.clone()
+            } else if input.directory.starts_with("/") && directory(input.directory) {state.project=input.directory.clone()}
+            else {return false}
+        } else {
+            if !input.session.is_empty() && (input.session!=r.session || !r.project.is_empty()) {return false}
+            if !input.directory.is_empty() && input.directory!=r.project {return false}
+        }
         state.time=stamp()
         if !save(active,std.json.encode(state)) { return false }
     } else if path=="/blur" {
-        if file(active) { std.sys.Fs.remove(active) ?? return false }
+        if json_file<Route>(active) is .Some(last) {
+            if last.origin==r.origin && last.tab==input.tab {std.sys.Fs.remove(active) ?? return false}
+        }
     } else { return false }
     respond(client,"200 OK","{}",false)
     true
 }
 
-priv fn receive_upload(bytes:[u8],voice:bool) -> bool needs {http.Client,std.sys.Fs,std.sys.Clock,std.sys.Env,std.sys.Process} {
+priv fn receive_upload(bytes:[u8],voice:bool,session:str,mut delivery:str) -> bool needs {http.Client,std.sys.Fs,std.sys.Clock,std.sys.Env,std.sys.Process} {
     if bytes.len()<=4 { return false }
     let n:u64=0
     for i in 0..4 { n=n*256+bytes[i].to_u64() }
@@ -97,7 +148,10 @@ priv fn receive_upload(bytes:[u8],voice:bool) -> bool needs {http.Client,std.sys
     let _ = std.json.decode<Timeline>(json) ?? return false
     let id = std.enc.hex_str(std.crypto.sha256(bytes))
     let receipt = std.path.join(library(),".received/$id")
-    if file(receipt) { return true }
+    if file(receipt) {
+        delivery=std.sys.Fs.read_text("$receipt.status") ?? "saved"
+        return true
+    }
     let dir = scratch()
     if dir.is_empty() { return false }
     defer discard(dir)
@@ -110,14 +164,22 @@ priv fn receive_upload(bytes:[u8],voice:bool) -> bool needs {http.Client,std.sys
     if !result.error.is_empty() { return false }
     if !save(std.path.join(result.text,"timeline.json"),json) { return false }
     std.sys.Fs.make_dir_all(std.path.join(library(),".received")) ?? return false
-    save(receipt,result.text)
+    if !save(receipt,result.text) {return false}
+    if !session.is_empty() {
+        let sent=send_session(result.text,["--session",session.clone(),"--retry"],false)
+        delivery=if sent.text.starts_with("Sent to ") {"delivered"} else if sent.text.starts_with("Queued for ") {"queued"} else {"saved"}
+        let _=save("$receipt.status",delivery)
+    }
+    true
 }
 
+@derive(std.Json)
+priv struct IngestStatus {ok:bool=true,delivered:bool=false,state:str,sessionTitle:str="Cueframe"}
 priv fn serve_one(client:std.os.Fd,key:str,r:Route,port:u16,voice:bool) -> bool needs {http.Client,std.sys.Net,std.sys.Clock,std.sys.Env,std.sys.Fs,std.sys.Process} {
     let data = std.bytes.Bytes.new()
     let scan:u64=0
     let started = std.sys.Clock.now()
-    let max:u64 = if key.is_empty() { 0 } else { 262144000 }
+    let max:u64 = if key.is_empty() { 4096 } else { 262144000 }
     while std.sys.Clock.now()-started<120000000000 {
         let ready = std.sys.Net.readable(client) ?? return false
         if ready==0 {
@@ -139,11 +201,13 @@ priv fn serve_one(client:std.os.Fd,key:str,r:Route,port:u16,voice:bool) -> bool 
                     return true
                 }
                 if http.target(rx,req.head)!="/ingest" && req.head.method!=.Get { return false }
+                let delivery="saved"
                 if req.head.method==.Post {
                     let a=req.body.off.to_u64()
-                    if !receive_upload(rx[a..a+req.body.len.to_u64()],voice) { return false }
+                    if !receive_upload(rx[a..a+req.body.len.to_u64()],voice,r.session,mut delivery) { return false }
                 } else if req.head.method!=.Get { return false }
-                respond(client,"200 OK",r#"{"ok":true,"delivered":false,"state":"saved","sessionTitle":"Cueframe"}"#,false)
+                let body=IngestStatus {delivered:delivery=="delivered",state:delivery.clone()}
+                respond(client,"200 OK",std.json.encode(body),false)
                 return true
             },
         }
@@ -157,9 +221,13 @@ pub fn listen(args:Vec<str>) -> ResultData needs {http.Client,std.sys.Env,std.sy
     let port = number.to_u16()
     let r = Route { origin:flag(args,"--origin") ?? "",session:flag(args,"--session") ?? "",automatic:args.contains("--auto-send") }
     if dev {
-        if !valid_origin(r.origin) || !destination(Delivery {session:r.session.clone()}).error.is_empty() { return bad("Choose a local origin and session") }
+        r.page=args.contains("--from-page")
+        if r.page && (r.automatic || !r.session.is_empty() || args.contains("--project")) {return bad("Page-provided destinations require manual review")}
+        if flag(args,"--project") is .Some(folder) {r.project=fullpath(folder)}
+        if !valid_origin(r.origin) || (!r.page && !destination(Delivery {session:r.session.clone()}).error.is_empty()) { return bad("Choose a local origin and session") }
         if !directory(routing_dir()) && !fresh(routing_dir()) { return bad("Cannot create routing directory") }
     }
+    if !dev && !r.session.is_empty() && !destination(Delivery {session:r.session.clone()}).error.is_empty() {return bad("Invalid session")}
     let key = if dev { "" } else { pairing_token() ?? return bad("Missing ingest token") }
     std.sys.Process.ignore_sigpipe()
     let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {}) ?? return bad("Port unavailable")
@@ -206,7 +274,8 @@ pub fn pull_phone(args:Vec<str>) -> ResultData needs {http.Client,std.sys.Env,st
             let stat=std.sys.Fs.stat(path) ?? continue
             if stat.len>262144000 {return bad("Upload exceeds the receiver limit")}
             let payload=std.sys.Fs.read(path) ?? return bad("Cannot read outbox file")
-            if !receive_upload(payload,args.contains("--transcribe")) {return bad("Invalid phone recording")}
+            let delivery="saved"
+            if !receive_upload(payload,args.contains("--transcribe"),flag(args,"--session") ?? "",mut delivery) {return bad("Invalid phone recording")}
             count+=1
         }
         if !args.contains("--watch") {return done("Verified $count queued recordings")}

@@ -1,6 +1,7 @@
 namespace viewer
 
 priv fn change(mut s:Review,name:str) {
+    if name.starts_with("tab-") {s.pane=std.num.min(5,std.num.parse_u64(name[4..name.len()]) ?? 0);return}
     match name {
         "moments" => {s.mode=0;s.query=""},
         "library" => {s.mode=1;s.pending="library";s.query=""},
@@ -20,7 +21,8 @@ priv fn change(mut s:Review,name:str) {
         "paths" => s.paths=!s.paths,
         "undo" => { let m=s.masks.pop() ?? return;s.active=m.index;s.pending="repaint"},
         _ => {
-            match name {
+            if name.starts_with("tab-") {s.pane=std.num.min(5,std.num.parse_u64(name[4..name.len()]) ?? 0);return}
+    match name {
                 "guide" => {s.mode=0;s.prefs.tour=0},
                 "advance" => s.prefs.tour=std.num.min(4,s.prefs.tour+1),
                 "skip" => s.prefs.tour=4,
@@ -36,6 +38,9 @@ priv fn change(mut s:Review,name:str) {
                 "compress" => s.prefs.compress=!s.prefs.compress,
                 "more" => s.prefs.margin=std.num.min(50,s.prefs.margin+2),
                 "less" => s.prefs.margin=s.prefs.margin-std.num.min(2,s.prefs.margin),
+                "suggest" => s.prefs.suggest=!s.prefs.suggest,
+                "automatic" => s.prefs.automatic=!s.prefs.automatic,
+                "stack" => s.prefs.stack=!s.prefs.stack,
                 "live" => s.prefs.live=!s.prefs.live,
                 "level" => s.prefs.duck_level=(s.prefs.duck_level%110+10)%110,
                 "duck" => s.prefs.duck=!s.prefs.duck,
@@ -71,10 +76,14 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
     let keep=true
     if rec && (s.mac || s.win || (s.linux && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty())) {sh.set_visible(false)}
     s.busy=rec
+    let progress="${s.channel}.progress"
+    let show=params[0]=="export" && !s.channel.is_empty()
+    defer {if show {std.sys.Fs.remove(progress) ?? ()}}
     let finished=false
     loop {
         if (std.sys.IoChild.try_wait(mut child) ?? break).is_some() { break }
         let ms=(std.sys.Clock.now()-start)/1000000
+        if show {let _=cueframe.save(progress,"Export  ${cueframe.clock(ms)}")}
         s.notice=if rec && !finished {"Capturing    ${cueframe.clock(ms)}"} else {"Processing    ${cueframe.clock(ms)}"}
         scene.invalidate()
         let kind=scene.step_host(s,mut sh)
@@ -98,6 +107,12 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
         s.notice=(std.sys.Fs.read_text(err) ?? "Action failed").trim()
     } else if cueframe.file(std.path.join(result,"scrawl.json")) {
         swap(mut sh,mut s,result)
+        if rec && s.prefs.stack && !s.channel.is_empty() {
+            populate(mut s)
+            let cards:Vec<Recent> = []
+            for i in 0..std.num.min(3,s.roots.len()) {cards.push(Recent {title:clip(s.titles[i],48),path:std.path.join(s.roots[i],"contact-sheet.png")})}
+            let _=cueframe.save("${s.channel}.cards",std.json.encode(cards))
+        }
     } else if !result.is_empty() { s.notice=result.clone() } else {s.notice="Finished"}
     keep
 }
@@ -123,6 +138,12 @@ pub fn main() -> u8 {
         if s.win || s.linux {prefs.target=prefs.target%3}
         s.prefs=prefs
         if args.len()==2 && args[0]=="--tray" {s.channel=args[1].clone()}
+        let ipc=if s.linux && !snapshot {cueframe.scratch()} else {""}
+        defer {if !ipc.is_empty() {cueframe.discard(ipc)}}
+        if !ipc.is_empty() {
+            let path=std.path.join(ipc,"command")
+            if cueframe.launch(cueframe.sibling("cueframe-panel"),[path.clone(),std.path.join(cueframe.assets(),"cueframe.png"),"${std.sys.Process.pid()}"],"","") {s.channel=path}
+        }
         if !snapshot {
             populate(mut s)
             if (s.mac || s.win) && !bindings(mut sh,s.prefs) {s.notice="Some shortcuts unavailable. Choose Control in Settings."}
@@ -166,7 +187,12 @@ pub fn main() -> u8 {
             let command=read_command(s.channel)
             if command=="quit" {break}
             if !command.is_empty() {
-                if command=="settings" {s.mode=2;sh.set_visible(true)}
+                if command=="settings" || command.starts_with("settings-") {
+                    let names=["general","recording","storage","permissions","agents","about"]
+                    for i in 0..names.len() {if command=="settings-${names[i]}" {s.pane=i}}
+                    s.mode=2;sh.set_visible(true)
+                }
+                else if command=="export-latest" || command.starts_with("copy-") {s.pending=command.clone()}
                 else if command=="library" {s.mode=1;s.pending="library";sh.set_visible(true)}
                 else if command.starts_with("recent-") {
                     let i=std.num.parse_u64(command[7..command.len()]) ?? s.roots.len()
@@ -188,12 +214,14 @@ pub fn main() -> u8 {
                     for i in 0..s.include.len() {s.include[i]=i==s.active}
                     s.paths=false
                 }
-                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac || s.win {
+                s.notice=if chosen(s).is_empty() {"Include a frame first"} else if s.mac || s.win || s.linux {
                     let folder=cueframe.scratch()
                     if folder.is_empty() {"Clipboard unavailable"} else {
                         let out=std.path.join(folder,"sheet.png")
                         let info=request(cueframe.sibling("cueframe"),share_args(s,out,true))
-                        let reply=if info.is_empty() {""} else if s.win {
+                        let reply=if info.is_empty() {""} else if s.linux {
+                            if linux_copy(s.channel,out,brief_text(s)) {"copied"} else if sh.clipboard_write(brief_text(s)) {"text"} else {""}
+                        } else if s.win {
                             if sh.clipboard_write(brief_text(s)) {
                                 let cmd=std.sys.command(cueframe.sibling("cueframe-win"))
                                 cmd.args=["attach",out.clone()]

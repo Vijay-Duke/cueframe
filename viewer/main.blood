@@ -10,6 +10,7 @@ pub enum Action {
     Copy
     Job {name:str}
     Query {value:str}
+    Session {value:str}
     Device {value:str}
     Title {value:str}
     Key {value:str,record:bool}
@@ -57,6 +58,8 @@ pub struct Review {
     mac:bool = true
     win:bool = false
     linux:bool = false
+    pane:u64=0
+    session:str=""
 }
 
 priv fn color(value: u32) -> ui.Color {
@@ -138,6 +141,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
             v.row("guide",ui.Box {style:tile,pad:ui.Insets.all(8.0),gap:14.0,align:.Center}) {mut v =>
                 v.label_styled("${s.prefs.tour+1} / 4",green)
                 v.col("hint",ui.Box {w:.Fill}) {mut v => v.label_styled(tips[s.prefs.tour],normal)}
+                if s.prefs.tour==1 {v.button_styled("guide-demo","Watch example",low,.Job("sample"))}
                 if s.mac && s.prefs.tour==2 {v.button_styled("guide-permission","Permissions",low,.Job("permission"))}
                 if s.prefs.tour<3 {v.button_styled("skip","Skip",low,.Field("skip"))}
                 v.button_styled("advance",if s.prefs.tour==3 {"Got it"} else {"Next"},mint,.Field("advance"))
@@ -215,60 +219,90 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                     if s.mode==0 { v.button_styled("marks",if s.marks { "All" } else { "Marks" },low,.Marks) }
                 }
                 if s.mode==2 {
-                    v.scroll("options",ui.Box {h:.Fill,gap:10.0}) {mut v =>
-                        v.button_styled("guide","Restart quick tour",low,.Field("guide"))
-                        v.label_styled("Recording",green)
-                        v.button_styled("model","Install offline Parakeet",low,.Job("model"))
-                        if s.mac {
-                            v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
-                            v.button_styled("input",if s.prefs.device.is_empty() {"Default input"} else {clip(s.prefs.device.split("\t").get_cloned(1) ?? "Input",30)},low,.Job("mic"))
-                            v.button_styled("testmic","Test system microphone",low,.Job("testmic"))
-                            v.button_styled("live",if s.prefs.live {"Live speech on"} else {"Live speech off"},low,.Field("live"))
-                            v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
-                            if s.prefs.duck {v.button_styled("level","Playback level   ${s.prefs.duck_level}%",low,.Field("level"))}
-                            v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
-                            v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
-                        }
-                        if s.win {
-                            v.label_styled("F8 finishes  ·  Esc cancels",sub)
-                            v.label_styled("DirectShow microphone name",sub)
-                            v.field("audioDevice","Leave blank for silent",s.prefs.device,ui.FieldSpec {style:low}) {move value => .Device(value)}
-                        }
-                        if s.mac || s.win {
-                            v.label_styled("Record, screenshot, paste shortcuts",sub)
-                            v.row("keys",ui.Box {gap:6.0,align:.Center}) {mut v =>
-                                v.button_styled("key",if s.win {if s.prefs.alt {"Ctrl Alt Shift"} else {"Alt Shift"}} else if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"},low,.Field("alt"))
-                                v.field("recordKey","Record",s.prefs.record_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:true}}
-                                v.label_styled("4",normal)
-                                v.field("pasteKey","Paste",s.prefs.paste_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:false}}
+                    let panes=["General","Record","Storage","Access","Agents","About"]
+                    for row in 0..2 {
+                        v.row("tabs-$row",ui.Box {gap:6.0}) {mut v =>
+                            for i in row*3..row*3+3 {
+                                v.button_box("tab-$i",panes[i],.Fill,.Fixed(32.0),if s.pane==i {mint} else {low},.Field("tab-$i"))
                             }
-                            v.button_styled("reset","Reset shortcuts",low,.Field("reset"))
-                            v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
                         }
-                        if s.mac {
-                            v.button_styled("permission","Screen recording access",low,.Job("permission"))
-                            v.button_styled("accessibility","Accessibility for paste",low,.Job("accessibility"))
-                        }
-                        v.label_styled("Export and storage",green)
-                        v.row("margin",ui.Box {gap:12.0,align:.Center}) {mut v =>
-                            v.button_styled("decrease","−",low,.Field("less"))
-                            v.label_styled("Margin  ${s.prefs.margin}%",normal)
-                            v.button_styled("increase","+",low,.Field("more"))
-                        }
-                        if s.doc.target.mode=="display" && s.masks.is_empty() {v.button_styled("preview-crop","Preview full frames and crop",low,.Job("preview-crop"))}
-                        v.button_styled("autocrop","Rebuild with activity crop",low,.Job("crop"))
-                        if s.mac {
-                            v.button_styled("shrink",if s.prefs.compress {"Compress iPhone after 1 min"} else {"Keep original iPhone movies"},low,.Field("compress"))
-                            v.button_styled("login","Toggle launch at login",low,.Job("login"))
-                            v.button_styled("install","Install command-line tool",low,.Job("install"))
-                        }
-                        v.button_styled("zoom",if s.prefs.zoom {"Follow activity"} else {"Static crop"},low,.Field("zoom"))
-                        v.button_styled("days",if s.prefs.days==0 {"Keep forever"} else {"Keep video ${s.prefs.days} days"},low,.Field("days"))
-                        if s.mac {
-                            v.button_styled("folder","Change library folder",low,.Job("folder"))
+                    }
+                    v.scroll("options-${s.pane}",ui.Box {h:.Fill,gap:10.0}) {mut v =>
+                        if s.pane==0 {
+                            v.button_styled("guide","Restart quick tour",low,.Field("guide"))
+                            if s.mac {
+                                v.button_styled("login","Toggle launch at login",low,.Job("login"))
+                                v.button_styled("stack",if s.prefs.stack {"Capture stack on"} else {"Capture stack off"},low,.Field("stack"))
+                            }
+                            if s.mac || s.win {
+                                v.label_styled("Record, screenshot, paste shortcuts",sub)
+                                v.row("keys",ui.Box {gap:6.0,align:.Center}) {mut v =>
+                                    v.button_styled("key",if s.win {if s.prefs.alt {"Ctrl Alt Shift"} else {"Alt Shift"}} else if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"},low,.Field("alt"))
+                                    v.field("recordKey","Record",s.prefs.record_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:true}}
+                                    v.label_styled("4",normal)
+                                    v.field("pasteKey","Paste",s.prefs.paste_key,ui.FieldSpec {w:.Fixed(56.0),style:low}) {move value => .Key {value:value,record:false}}
+                                }
+                                v.button_styled("reset","Reset shortcuts",low,.Field("reset"))
+                                v.button_styled("paste",if s.prefs.paste {"Paste shortcut on"} else {"Paste shortcut off"},low,.Field("paste"))
+                            }
+                        } else if s.pane==1 {
+                            v.label_styled("Recording",green)
+                            v.button_styled("model","Install offline Parakeet",low,.Job("model"))
+                            if s.mac {
+                                v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
+                                v.button_styled("input",if s.prefs.device.is_empty() {"Default input"} else {clip(s.prefs.device.split("\t").get_cloned(1) ?? "Input",30)},low,.Job("mic"))
+                                v.button_styled("testmic","Test selected microphone",low,.Job("testmic"))
+                                v.button_styled("live",if s.prefs.live {"Live speech on"} else {"Live speech off"},low,.Field("live"))
+                                v.button_styled("duck",if s.prefs.duck {"Lower playback on"} else {"Lower playback off"},low,.Field("duck"))
+                                if s.prefs.duck {v.button_styled("level","Playback level   ${s.prefs.duck_level}%",low,.Field("level"))}
+                                v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
+                                v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
+                            }
+                            if s.win {
+                                v.label_styled("F8 finishes  ·  Esc cancels",sub)
+                                v.label_styled("DirectShow microphone name",sub)
+                                v.field("audioDevice","Leave blank for silent",s.prefs.device,ui.FieldSpec {style:low}) {move value => .Device(value)}
+                            }
+                            if s.linux {v.button_styled("mic",if s.prefs.mic {"Default mic on"} else {"Default mic off"},low,.Field("mic"))}
+                        } else if s.pane==2 {
+                            v.label_styled("Export and storage",green)
+                            v.row("margin",ui.Box {gap:12.0,align:.Center}) {mut v =>
+                                v.button_styled("decrease","−",low,.Field("less"))
+                                v.label_styled("Margin  ${s.prefs.margin}%",normal)
+                                v.button_styled("increase","+",low,.Field("more"))
+                            }
+                            if s.doc.target.mode=="display" && s.masks.is_empty() {v.button_styled("preview-crop","Preview full frames and crop",low,.Job("preview-crop"))}
+                            v.button_styled("autocrop","Rebuild with activity crop",low,.Job("crop"))
+                            if s.mac {
+                                v.button_styled("shrink",if s.prefs.compress {"Compress iPhone after 1 min"} else {"Keep original iPhone movies"},low,.Field("compress"))
+                            }
+                            v.button_styled("zoom",if s.prefs.zoom {"Follow activity"} else {"Static crop"},low,.Field("zoom"))
+                            v.button_styled("days",if s.prefs.days==0 {"Keep forever"} else {"Keep video ${s.prefs.days} days"},low,.Field("days"))
+                            if s.mac {
+                                v.button_styled("folder","Change library folder",low,.Job("folder"))
+                            }
+                        } else if s.pane==3 {
+                            if s.mac {
+                                v.button_styled("permission","Screen recording access",low,.Job("permission"))
+                                v.button_styled("accessibility","Accessibility for paste",low,.Job("accessibility"))
+                            } else if s.win {v.label_styled("Allow microphone access in Windows.",sub)}
+                            else {v.label_styled("Wayland asks before sharing.",sub)}
+                        } else if s.pane==4 {
+                            if s.mac {v.button_styled("install","Install command-line tool",low,.Job("install"))}
+                            v.label_styled("OpenCode session",green)
+                            if s.mac {
+                                v.button_styled("suggest",if s.prefs.suggest {"Suggest sessions on"} else {"Suggest sessions off"},low,.Field("suggest"))
+                                v.button_styled("automatic",if s.prefs.automatic {"Send to approved pages on"} else {"Send to approved pages off"},low,.Field("automatic"))
+                            }
+                            v.field("session","ses_…",s.session,ui.FieldSpec {style:low}) {move value => .Session(value)}
+                            v.label_styled("Shares all frames and narration.",sub)
+                            v.button_styled("send","Send full bundle to session",low,.Job("send"))
+                            v.button_styled("rank","Explain suggested session",low,.Job("rank"))
+                        } else {
+                            v.label_styled("Cueframe 0.3.0   /   Blood",green)
                             v.button_styled("check","Check releases",low,.Job("releases"))
+                            v.button_styled("sample","Watch example",low,.Job("sample"))
                         }
-                        v.label_styled("Cueframe 0.3.0   /   Blood",sub)
                     }
                 } else {
                 v.label_styled(if s.mode==1 {"Search recordings"} else {"Search words, time or action"},sub)
@@ -309,7 +343,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                     v.button_styled("only",if chosen(s)==[f.index] {"All frames"} else {"Only this"},low,.Field("only"))
                 }
                 v.button_styled("audio",if s.voice { "Narration included" } else { "Narration hidden" },low,.Voice)
-                v.button_box("copy","Copy ${if s.mac || s.win {"sheet + "} else {""}}brief  ·  ${ids.len()}",.Fill,.Fixed(44.0),mint,.Copy)
+                v.button_box("copy","Copy ${if s.mac || s.win || s.linux {"sheet + "} else {""}}brief  ·  ${ids.len()}",.Fill,.Fixed(44.0),mint,.Copy)
                 }
                 }
             }
@@ -343,6 +377,7 @@ impl ui.App<Action> for Review {
                 }
             },
             .Job {name} => s.pending=name.clone(),
+            .Session {value} => s.session=clip(value,120),
             .Device {value} => {s.prefs.device=clip(value,200);s.pending="prefs"},
             .Query {value} => s.query=value.clone(),
             .Library {index} => {s.entry=index;s.pending="switch"},

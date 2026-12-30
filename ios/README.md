@@ -23,7 +23,7 @@ void record_context(void) {
 }
 ```
 
-Pass the address of a live UIKit view as `view`. The installed recognizer toggles capture on a three-finger long press. Remove it with `cue_uninstall(view)`. The host must forward relevant touches through `cue_touch(id, phase, x, y, label)`. Phase numbers 0 through 3 mean down, move, up and cancel. Use a stable numeric ID for each contact. Send normalized labels free of sensitive information. Use `cue_stroke(true, x, y)` at stroke start and `false` for each following point.
+Pass the address of a live UIKit view as `view`. The installed recognizer toggles capture on a three-finger long press. Remove it with `cue_uninstall(view)`. Call `cue_observe(view, true)` on an approved view to passively log touch coordinates during recording, then `cue_observe(view, false)` to remove it. Keep sensitive controls outside the observed hierarchy. To supply labels or filter individual touches, leave the observer off and forward relevant touches through `cue_touch(id, phase, x, y, label)`. Phase numbers 0 through 3 mean down, move, up and cancel. Use a stable numeric ID for each contact. Send normalized labels free of sensitive information. Use `cue_stroke(true, x, y)` at stroke start and `false` for each following point.
 
 ## Explicit recording
 

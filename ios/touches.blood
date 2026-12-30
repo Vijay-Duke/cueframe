@@ -1,0 +1,75 @@
+namespace kit
+
+// A passive subclass never recognizes, claims a touch or reads a text field.
+// UIKit resets a still-possible recognizer at the end of each sequence.
+@repr(C)
+pub struct Location {x:f64,y:f64}
+extern service Input {
+    @objc_block("repeatable") fn handler(f:(u64,u64,u64) -> ()) -> objc.ObjcBlock<fn(u64,u64,u64) -> ()>
+    fn imp(block:objc.ObjcBlock<fn(u64,u64,u64) -> ()>) -> u64="imp_implementationWithBlock"
+    fn point(obj:u64,action:u64,view:u64) -> Location="objc_msgSend"
+}
+priv fn track(view:u64,touches:u64,phase:u32) needs {Apple,Input} {
+    if status()!=2 || view==0 {return}
+    let all=msg(touches,c"allObjects")
+    let store=state()
+    for i in 0..msg(all,c"count") {
+        let finger=arg(all,c"objectAtIndex:",i)
+        let p=Input.point(finger,sel(c"locationInView:"),view)
+        let key=sel(c"cueframeTouchNumber")
+        if phase==0 {
+            let id=msg(get(store,c"nextTouch"),c"unsignedIntegerValue")+1
+            put(store,c"nextTouch",number(id.to_f64()))
+            Apple.keep(finger,key,get(store,c"nextTouch"),769)
+        }
+        let id=Apple.get(finger,key)
+        if id==0 {continue}
+        let event=dictionary()
+        put(event,c"t",number(timestamp()))
+        put(event,c"id",id)
+        put(event,c"x",number(p.x))
+        put(event,c"y",number(p.y))
+        put(event,c"phase",text(if phase==0 {c"down"} else if phase==1 {c"move"} else if phase==2 {c"up"} else {c"cancel"}))
+        push(get(store,c"log"),c"touches",event)
+        if phase>=2 {Apple.keep(finger,key,0,769)}
+    }
+}
+
+@export("cue_observe")
+pub fn observe(view:u64,enabled:bool) -> bool {
+    provide {Apple,Input,Delivery,objc.BlockSys} {provide {objc.DarwinBlockRuntime} {
+        if view==0 {return false}
+        let key=sel(c"cueframeObserver")
+        let current=Apple.get(view,key)
+        if !enabled {
+            if current!=0 {let _=arg(view,c"removeGestureRecognizer:",current);Apple.keep(view,key,0,769)}
+            return true
+        }
+        if current!=0 {return true}
+        let name=c"CueframeTouchObserver"
+        let owner=Apple.cls(name)
+        if owner==0 {
+            let base=Apple.cls(c"UIGestureRecognizer")
+            if base==0 {return false}
+            owner=Delivery.subclass(base,name,0)
+            if owner==0 {return false}
+            let methods=[c"touchesBegan:withEvent:",c"touchesMoved:withEvent:",c"touchesEnded:withEvent:",c"touchesCancelled:withEvent:"]
+            for i in 0..4 {
+                let phase=i.to_u32()
+                let handler=Input.handler { obj,set,_event => track(msg(obj,c"view"),set,phase) }
+                defer objc.block_release(move handler)
+                if !Delivery.method(owner,sel(methods[i]),Input.imp(handler),c"v@:@@") {return false}
+            }
+            Delivery.register(owner)
+        }
+        let gesture=msg(owner,c"new")
+        if gesture==0 {return false}
+        let _=arg(gesture,c"setCancelsTouchesInView:",0)
+        let _=arg(gesture,c"setDelaysTouchesBegan:",0)
+        let _=arg(gesture,c"setDelaysTouchesEnded:",0)
+        let _=arg(view,c"addGestureRecognizer:",gesture)
+        Apple.keep(view,key,gesture,769)
+        let _=msg(gesture,c"release")
+        true
+    }}
+}

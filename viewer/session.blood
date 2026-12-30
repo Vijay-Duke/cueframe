@@ -7,6 +7,9 @@ pub struct Prefs {
     mic:bool = false
     labels:bool = false
     live:bool = false
+    stack:bool=false
+    suggest:bool=false
+    automatic:bool=false
     auto_copy:bool = false
     days:u64 = 0
     folder:str = ""
@@ -205,9 +208,41 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     }
     if job=="permission" || job=="accessibility" {
         let reply=pick([job.clone()])
+        if reply=="relaunch" && !s.channel.is_empty() {
+            let _=cueframe.save("${s.channel}.restart","reopen")
+            return []
+        }
         s.notice=if reply.is_empty() {"Open Privacy & Security in System Settings"} else {reply}
     }
-    if job=="releases" { let _ = request("/usr/bin/open",["https://github.com/Vijay-Duke/cueframe/releases"]) }
+    if job=="releases" || job=="sample" {
+        let path=if job=="releases" {"https://github.com/Vijay-Duke/cueframe/releases"} else {std.path.join(cueframe.assets(),"invite.mp4")}
+        let _=cueframe.launch(if mac {"/usr/bin/open"} else if s.win {"explorer.exe"} else {"xdg-open"},[path],"","")
+    }
+    if job=="send" {
+        if !s.masks.is_empty() || chosen(s).len()!=s.photos.len() || !s.voice {s.notice="Send uses every frame and narration. Export a filtered report to share a selection.";return []}
+        if !s.session.starts_with("ses_") {s.notice="Enter a session ID";return []}
+        return ["send",s.root.clone(),"--session",s.session.clone(),"--retry"]
+    }
+    if job=="rank" {return ["route",s.root.clone(),"--explain","--short"]}
+    if job=="export-latest" {
+        let latest=cueframe.library_items(location(s.prefs)).get_cloned(0) ?? return []
+        if latest==s.root && (!s.masks.is_empty() || chosen(s).len()!=s.photos.len()) {s.notice="Clear covers and include all frames before video export";return []}
+        let folder=std.path.join(cueframe.home(),"Movies/Cueframe")
+        std.sys.Fs.make_dir_all(folder) ?? return []
+        let out=std.path.join(folder,"Cueframe-${cueframe.unique()}.mp4")
+        let options:Vec<str> = ["export",latest,"--out",out]
+        if s.prefs.zoom {options.push("--zoom")}
+        return options
+    }
+    if job.starts_with("copy-") {
+        let i=std.num.parse_u64(job[5..job.len()]) ?? return []
+        if i<s.roots.len() {
+            let root=s.roots[i]
+            let info=request(cueframe.sibling("cueframe"),["inspect",root.clone()])
+            if !info.is_empty() {s.notice=pick(["clipboard",info,std.path.join(root,"contact-sheet.png")])}
+        }
+        return []
+    }
     if job=="play" || job=="reveal" {
         let file = if job=="play" { s.doc.video.clone() } else { "summary.md" }
         if file.is_empty() || file.contains("/") || file.contains("\\") || file.contains(":") || (job=="play" && !file.ends_with(".mp4") && !file.ends_with(".mov")) {
@@ -225,13 +260,18 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if job=="open" { swap(mut sh,mut s,path);return [] }
         return ["import",path,"--out",dest]
     }
-    if job=="testmic" {return ["mic","watch"]}
+    if job=="testmic" {
+        if !s.prefs.device.is_empty() {return ["mic","watch","--mic",s.prefs.device.split("\t")[0].clone()]}
+        return ["mic","watch"]
+    }
     if job=="model" {return ["speech-model","--parakeet","--install"]}
     if job=="record" || job=="still" || job=="quick" {
         if s.win || s.linux {
             let win_args:Vec<str> = [if job=="record" {"record"} else {"screenshot"},"--out",dest,"--duration","7200"]
-            if job=="quick" || s.prefs.target==1 {win_args.push("--area")}
-            else if s.prefs.target==2 {win_args.push("--window");win_args.push("pick")}
+            let target=if s.target_override<=2 {s.target_override} else {s.prefs.target}
+            s.target_override=9
+            if job=="quick" || target==1 {win_args.push("--area")}
+            else if target==2 {win_args.push("--window");win_args.push("pick")}
             if s.linux && s.prefs.mic {win_args.push("--mic");win_args.push("default")}
             else if !s.prefs.device.trim().is_empty() {win_args.push("--mic");win_args.push(s.prefs.device.clone())}
             return win_args
@@ -251,6 +291,8 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         if s.prefs.live && s.prefs.mic {args.push("--live")}
         if s.prefs.duck { args.push("--duck");args.push("--duck-level");args.push("${s.prefs.duck_level}") }
         if s.prefs.auto_copy { args.push("--clipboard") }
+        if s.prefs.suggest {args.push("--smart")}
+        if s.prefs.automatic {args.push("--auto-send")}
         return args
     }
     if job=="video" || job=="report" || job=="sheet" {
@@ -269,6 +311,14 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
     }
     if job=="paste" {
         let latest=cueframe.library_items(location(s.prefs)).get_cloned(0) ?? return []
+        if s.linux {
+            let text=request(cueframe.sibling("cueframe"),["inspect",latest.clone()])
+            if !text.is_empty() && linux_copy(s.channel,std.path.join(latest,"contact-sheet.png"),text) {
+                s.notice="Copied sheet and brief"
+                if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() {let _=cueframe.launch("xdotool",["key","--clearmodifiers","ctrl+v"],"","")}
+            } else {s.notice="Clipboard unavailable"}
+            return []
+        }
         if s.win {
             let text=request(cueframe.sibling("cueframe"),["inspect",latest.clone()])
             if text.is_empty() || !sh.clipboard_write(text) {s.notice="Clipboard unavailable";return []}
@@ -290,4 +340,18 @@ test "covers are exported only on selected images" {
     assert share_args(s,"a",true).contains("--cover")
     s.include[0]=false
     assert !share_args(s,"a",false).contains("--cover")
+}
+
+priv fn linux_copy(channel:str,path:str,text:str) -> bool needs {std.sys.Fs,std.sys.Clock} {
+    if channel.is_empty() {return false}
+    let ready="$channel.ready"
+    let img="$channel.png"
+    if cueframe.file(ready) {std.sys.Fs.remove(ready) ?? return false}
+    if cueframe.file(img) {std.sys.Fs.remove(img) ?? return false}
+    if !cueframe.copy_file(path,img) || !cueframe.save("$channel.clip",text) {return false}
+    for _i in 0..40 {
+        if cueframe.file(ready) {return true}
+        std.sys.Clock.sleep(std.time.millis(30))
+    }
+    false
 }

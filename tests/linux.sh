@@ -7,6 +7,25 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export CUEFRAME_HOME="$tmp"
 bin=build/cueframe-linux
+mkdir "$tmp/ipc"
+path="$tmp/ipc/action"
+build/cueframe-panel "$path" "$PWD/assets/cueframe.png" &
+panel=$!
+cp assets/cueframe.png "$path.png"
+printf 'Two formats' > "$path.clip"
+for i in {1..100}; do [ -f "$path.ready" ] && break; sleep .1; done
+test -f "$path.ready"
+test "$(xclip -selection clipboard -o)" = 'Two formats'
+xclip -selection clipboard -t image/png -o > "$tmp/copied.png"
+ffprobe -v error "$tmp/copied.png"
+for pair in s:record v:paste 4:quick; do
+  xdotool key "alt+shift+${pair%:*}"
+  for i in {1..20}; do [ -f "$path" ] && break; sleep .1; done
+  test "$(cat "$path")" = "${pair#*:}"
+  rm "$path"
+done
+rm -r "$tmp/ipc"
+wait "$panel"
 mkdir "$tmp"/{ink,area,window,cancel,fixture}
 "$bin" "$tmp/fixture" 2 "" "" fixture
 ffprobe -v error "$tmp/fixture/recording.mp4"

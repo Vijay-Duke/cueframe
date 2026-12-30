@@ -2,12 +2,23 @@
 #include "CueframeKit.h"
 #include <assert.h>
 #include <stdio.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
 int main(int argc, char **argv) {
   assert(argc==2);
   const char *base=argv[1];
   assert(cue_status()==0);
   assert(!cue_background(""));
-  assert(!cue_install(0,base,"Test",300,600,false));
+  assert(!cue_observe(0,true)); assert(!cue_install(0,base,"Test",300,600,false));
+  id (*call)(id,SEL)=(void *)objc_msgSend;
+  id view=call((id)objc_getClass("UIView"),sel_registerName("new"));
+  assert(view);
+  assert(cue_observe((uint64_t)view,true));
+  assert(cue_observe((uint64_t)view,true));
+  assert(cue_observe((uint64_t)view,false));
+  assert(cue_install((uint64_t)view,base,"Test",300,600,false));
+  cue_uninstall((uint64_t)view);
+  call(view,sel_registerName("release"));
   assert(cue_timeline(base,"Mobile checkout",300,600));
   assert(cue_status()==2);
   assert(!cue_timeline(base,"Other",1,1));

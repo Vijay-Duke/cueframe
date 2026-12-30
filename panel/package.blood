@@ -1,0 +1,8 @@
+Package {
+    name:"indicator"
+    entry:"indicator.main"
+    ffi:Ffi {
+        symbols:["kill","gtk_*","gdk_*","g_*","app_indicator_*","X*"]
+        linux:Link {libs:["gtk-3","gdk-3","gdk_pixbuf-2.0","glib-2.0","gobject-2.0","ayatana-appindicator3","X11"]}
+    }
+}

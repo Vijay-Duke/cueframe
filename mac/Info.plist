@@ -7,7 +7,7 @@
 <key>CFBundleIdentifier</key><string>io.github.vijay-duke.cueframe</string>
 <key>CFBundleExecutable</key><string>cueframe-apple</string>
 <key>LSUIElement</key><true/>
-<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>cueframe</string></array></dict></array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>cueframe</string><string>scrawl</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundleVersion</key><string>4</string>

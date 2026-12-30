@@ -15,16 +15,30 @@ priv fn item(menu:u64,target:u64,title:str,op:str) needs {Cocoa} {
     set(row,c"setRepresentedObject:",ns(op))
 }
 priv fn url_op(url:str) -> str {
-    match url {
-        "cueframe://record" => "record",
-        "cueframe://screen" => "screen",
-        "cueframe://area" => "area",
-        "cueframe://window" => "window",
-        "cueframe://iphone" => "phone",
-        "cueframe://screenshot" => "quick",
-        "cueframe://library" => "library",
-        "cueframe://settings" => "settings",
-        "cueframe://latest" => "latest",
+    let parts=std.text.lower(url.trim()).split(":")
+    if parts.len()!=2 || (parts[0]!="cueframe" && parts[0]!="scrawl") {return ""}
+    let path=parts[1].clone()
+    while path.starts_with("/") {path=path[1..path.len()].clone()}
+    let pieces=path.split("?")
+    let action=pieces[0].clone()
+    while action.ends_with("/") {action=action[0..action.len()-1].clone()}
+    if action=="open-settings" || action=="settings" {
+        for pane in ["general","recording","storage","permissions","agents","about"] {
+            if pieces.get_cloned(1)==.Some("tab=$pane") {return "settings-$pane"}
+        }
+        return "settings"
+    }
+    if pieces.len()!=1 {return ""}
+    match action {
+        "all-in-one" => "choose",
+        "record" => "record",
+        "screen" | "record-screen" => "screen",
+        "area" | "record-area" => "area",
+        "window" | "record-window" => "window",
+        "iphone" | "record-device" => "phone",
+        "screenshot" => "quick",
+        "library" => "library",
+        "latest" | "open-latest-capture" => "latest",
         _ => "",
     }
 }
@@ -37,7 +51,8 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     let owner=Tray.new_class(cls(c"NSObject"),c"CueframeMenuTarget",0)
     if owner==0 {return 3}
     let callback=Services.results { _self,sender =>
-        set(mailbox,c"addObject:",msg(sender,c"representedObject"))
+        let holder=if arg(sender,c"isKindOfClass:",cls(c"NSButton"))&1!=0 {msg(sender,c"cell")} else {sender}
+        set(mailbox,c"addObject:",msg(holder,c"representedObject"))
     }
     defer objc.block_release(move callback)
     let link=Tray.callback { _self,evt,_reply =>
@@ -62,6 +77,8 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     item(menu,target,"Record window…","window")
     item(menu,target,"Record screen","screen")
     item(menu,target,"Record iPhone","phone")
+    item(menu,target,"Choose what to record…","choose")
+    item(menu,target,"Export latest video","export-latest")
     item(menu,target,"Take area screenshot…","quick")
     set(menu,c"addItem:",msg(cls(c"NSMenuItem"),c"separatorItem"))
     item(menu,target,"Open latest","latest")
@@ -75,6 +92,10 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     item(menu,target,"Quit Cueframe","quit")
     set(entry,c"setMenu:",menu)
     if check {
+        let preview=stack([Recent {title:"Preview",path:"/tmp/cueframe-preview.png"}],target)
+        if preview==0 {return 5}
+        set(preview,c"orderOut:",0)
+        let _=msg(preview,c"release")
         let sem=Bridge.semaphore(0)
         let errors=msg(cls(c"NSMutableArray"),c"new")
         let completion=recording_delegate(sem,errors)
@@ -97,6 +118,8 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     let cmd=std.sys.command(std.path.join(bin,"cueframe-viewer"))
     cmd.args=["--tray",channel.clone()]
     let worker=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true}) ?? return 7
+    let card:u64=0
+    let expires:u64=0
     loop {
         if (std.sys.IoChild.try_wait(mut worker) ?? break).is_some() {break}
         let pool=msg(cls(c"NSAutoreleasePool"),c"new")
@@ -105,9 +128,33 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
         let event=Cocoa.four(app,sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),18446744073709551615,date,ns("kCFRunLoopDefaultMode"),1)
         if event!=0 {set(app,c"sendEvent:",event)}
         recent_items(recent,target,channel)
+        let cards="$channel.cards"
+        if (std.sys.Fs.exists(cards) ?? false) || (card!=0 && (Cocoa.key(0,53) || std.sys.Clock.now()>expires || msg(mailbox,c"count")>0)) {
+            if card!=0 {set(card,c"orderOut:",0);let _=msg(card,c"release");card=0}
+            let raw=std.sys.Fs.read_text(cards) ?? ""
+            if !raw.is_empty() {
+                std.sys.Fs.remove(cards) ?? break
+                if (try std.json.decode<Vec<Recent>>(raw)) is .Ok(rows) {
+                    card=stack(rows,target)
+                    expires=std.sys.Clock.now()+12000000000
+                }
+            }
+        }
+        let progress=std.sys.Fs.read_text("$channel.progress") ?? ""
+        set(msg(entry,c"button"),c"setTitle:",ns(if progress.is_empty() {"◉ Cue"} else {progress.clone()}))
+        if std.sys.Fs.exists("$channel.restart") ?? false {
+            let bundle=string(msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundlePath"))
+            std.sys.Fs.remove("$channel.restart") ?? continue
+            if bundle.ends_with(".app") {
+                let reopen=std.sys.command("/usr/bin/open")
+                reopen.args=["-n",bundle]
+                if (try std.sys.Process.run_status(reopen)) is .Ok(out) && out.status==(.Code {code:0}) {set(mailbox,c"addObject:",ns("quit"))}
+            }
+        }
         if msg(mailbox,c"count")==0 || (std.sys.Fs.exists(channel) ?? true) {continue}
         let op=string(msg(mailbox,c"firstObject"))
         set(mailbox,c"removeObjectAtIndex:",0)
+        if op=="dismiss" {continue}
         if op=="updates" {update_settings();continue}
         if op.starts_with("url-") {
             op=op[4..op.len()].clone()
@@ -118,12 +165,24 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
             set(app,c"activateIgnoringOtherApps:",1)
             if msg(prompt,c"runModal")!=1001 {continue}
         }
+        if op=="choose" {
+            let panel=msg(cls(c"NSAlert"),c"new")
+            set(panel,c"setMessageText:",ns("Choose what to record"))
+            for title in ["Area","Window","Screen","iPhone","Cancel"] {set(panel,c"addButtonWithTitle:",ns(title))}
+            set(app,c"activateIgnoringOtherApps:",1)
+            let result=msg(panel,c"runModal")
+            if result<1000 || result>1003 {continue}
+            op=["area","window","screen","phone"][result-1000].clone()
+        }
         std.sys.Fs.write_atomic(channel,op) ?? break
     }
     let result=std.sys.IoChild.wait(move worker) ?? return 8
     if result==(.Code {code:0}) {update_on_exit();0} else {9}
 }
 test "deep links are an allowlist, never arbitrary commands" {
+    assert url_op("SCRAWL://RECORD-AREA/")=="area"
+    assert url_op("cueframe://open-settings?tab=agents")=="settings-agents"
+    assert url_op("cueframe://all-in-one")=="choose"
     assert url_op("cueframe://record")=="record"
     assert url_op("cueframe://record?after=malicious").is_empty()
     assert url_op("cueframe://send").is_empty()
@@ -144,9 +203,47 @@ priv fn recent_items(menu:u64,target:u64,channel:str) needs {Cocoa,Tray,std.sys.
         let icon=arg(msg(cls(c"NSImage"),c"alloc"),c"initWithContentsOfFile:",ns(record.path))
         if icon!=0 {
             Tray.size(icon,sel(c"setSize:"),objc.CgSize {width:50.0,height:32.0})
-            set(at(row,i),c"setImage:",icon)
+            set(at(row,i*2),c"setImage:",icon)
             let _=msg(icon,c"release")
         }
+        item(menu,target,"    Copy sheet and brief","copy-$i")
     }
     if records.is_empty() {item(menu,target,"Open library","library")}
+}
+
+priv fn stack(rows:Vec<Recent>,target:u64) -> u64 needs {Cocoa} {
+    let count=std.num.min(3,rows.len())
+    if count==0 {return 0}
+    let screen=flip(Cocoa.frame(msg(cls(c"NSScreen"),c"mainScreen"),sel(c"visibleFrame")))
+    let h=78.0*count.to_f64()+16.0
+    let panel=floating(objc.CgRect.new(screen.origin.x+screen.size.width-378.0,screen.origin.y+14.0,364.0,h),false)
+    let view=msg(panel,c"contentView")
+    let layer=msg(view,c"layer")
+    set(layer,c"setBackgroundColor:",msg(msg(cls(c"NSColor"),c"windowBackgroundColor"),c"CGColor"))
+    let _=Cocoa.real(layer,sel(c"setCornerRadius:"),14.0)
+    set(panel,c"setHasShadow:",1)
+    for i in 0..count {
+        let y=h-78.0*(i+1).to_f64()
+        let pic=msg(cls(c"NSImageView"),c"new")
+        let icon=arg(msg(cls(c"NSImage"),c"alloc"),c"initWithContentsOfFile:",ns(rows[i].path))
+        set(pic,c"setImage:",icon)
+        let _=Cocoa.bounds(pic,sel(c"setFrame:"),objc.CgRect.new(10.0,y,90.0,70.0))
+        set(view,c"addSubview:",pic)
+        let _=msg(icon,c"release")
+        let _=msg(pic,c"release")
+        let path=msg(cls(c"NSPathControl"),c"new")
+        set(path,c"setURL:",arg(cls(c"NSURL"),c"fileURLWithPath:",ns(rows[i].path)))
+        set(path,c"setToolTip:",ns(rows[i].title))
+        let _=Cocoa.bounds(path,sel(c"setFrame:"),objc.CgRect.new(106.0,y+36.0,244.0,24.0))
+        set(view,c"addSubview:",path)
+        let _=msg(path,c"release")
+        for n in 0..3 {
+            let btn=Cocoa.three(cls(c"NSButton"),sel(c"buttonWithTitle:target:action:"),ns(["Open","Copy","Dismiss"][n]),target,sel(c"onCommand:"))
+            let cell=msg(btn,c"cell")
+            set(cell,c"setRepresentedObject:",ns(["recent-$i","copy-$i","dismiss"][n]))
+            let _=Cocoa.bounds(btn,sel(c"setFrame:"),objc.CgRect.new(104.0+81.0*n.to_f64(),y+3.0,81.0,30.0))
+            set(view,c"addSubview:",btn)
+        }
+    }
+    panel
 }

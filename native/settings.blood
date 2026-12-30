@@ -42,24 +42,36 @@ pub fn setting(op:str) -> u8 needs {Cocoa,std.sys.Process,std.sys.Env,std.sys.Fs
 
 
 extern service Meter {
-    fn level(id:u64,selector:u64,channel:u64) -> f32 = "objc_msgSend"
+    fn level(id:u64,selector:u64) -> f32 = "objc_msgSend"
 }
-pub fn measure() -> u8 needs {Meter,Cocoa,Bridge,Permissions,objc.BlockRuntime,std.sys.Process,std.sys.Env,std.sys.Clock,std.sys.Fs,std.sys.Stdio} {
+pub fn measure(uid:str) -> u8 needs {Meter,Cocoa,Bridge,Permissions,objc.BlockRuntime,std.sys.Process,std.sys.Env,std.sys.Clock,std.sys.Fs,std.sys.Stdio} {
     if !input_access() {return 1}
-    let dir=std.path.join(std.sys.temp_dir(),"cue-level-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
-    std.sys.Fs.create_dir_mode(dir,448) ?? return 2
-    defer std.sys.Fs.remove_tree(dir) ?? ()
-    let file=path_url(std.path.join(dir,"sample.caf"))
-    let audio=Cocoa.three(msg(cls(c"AVAudioRecorder"),c"alloc"),sel(c"initWithURL:settings:error:"),file,msg(cls(c"NSDictionary"),c"dictionary"),0)
-    set(audio,c"setMeteringEnabled:",1)
-    if msg(audio,c"record")&1==0 {return 3}
-    defer {let _=msg(audio,c"stop");let _=msg(audio,c"deleteRecording")}
+    let device=arg(cls(c"AVCaptureDevice"),c"defaultDeviceWithMediaType:",ns("soun"))
+    let fallback=false
+    if !uid.is_empty() {
+        let requested=arg(cls(c"AVCaptureDevice"),c"deviceWithUniqueID:",ns(uid))
+        if requested!=0 && arg(requested,c"hasMediaType:",ns("soun"))&1==1 {device=requested}
+        else {fallback=true}
+    }
+    if device==0 {return 2}
+    let session=msg(cls(c"AVCaptureSession"),c"new")
+    let input=Cocoa.pair(cls(c"AVCaptureDeviceInput"),sel(c"deviceInputWithDevice:error:"),device,0)
+    let output=msg(cls(c"AVCaptureAudioDataOutput"),c"new")
+    if input==0 || arg(session,c"canAddInput:",input)&1==0 {return 2}
+    set(session,c"addInput:",input)
+    if arg(session,c"canAddOutput:",output)&1==0 {return 3}
+    set(session,c"addOutput:",output)
+    let _=msg(session,c"startRunning")
+    defer {let _=msg(session,c"stopRunning")}
+    let link=arg(output,c"connectionWithMediaType:",ns("soun"))
+    let channel=msg(msg(link,c"audioChannels"),c"firstObject")
+    if channel==0 {return 3}
     let main=Cocoa.frame(at(msg(cls(c"NSScreen"),c"screens"),0),sel(c"frame"))
     let panel=floating(objc.CgRect.new(main.size.width/2.0-160.0,60.0,320.0,80.0),true)
     defer set(panel,c"orderOut:",0)
     let view=msg(panel,c"contentView")
     set(panel,c"setBackgroundColor:",msg(cls(c"NSColor"),c"blackColor"))
-    let title=arg(cls(c"NSTextField"),c"labelWithString:",ns("Testing system microphone  ·  Esc to stop"))
+    let title=arg(cls(c"NSTextField"),c"labelWithString:",ns(if fallback {"Input missing · Testing default mic"} else {string(msg(device,c"localizedName"))}))
     set(title,c"setTextColor:",msg(cls(c"NSColor"),c"whiteColor"))
     let _=Cocoa.bounds(title,sel(c"setFrame:"),objc.CgRect.new(16.0,42.0,300.0,24.0))
     set(view,c"addSubview:",title)
@@ -69,8 +81,7 @@ pub fn measure() -> u8 needs {Meter,Cocoa,Bridge,Permissions,objc.BlockRuntime,s
     let peak:f32 = -160.0
     for _i in 0..100 {
         if Cocoa.key(0,53) {break}
-        let _=msg(audio,c"updateMeters")
-        let value=Meter.level(audio,sel(c"averagePowerForChannel:"),0)
+        let value=Meter.level(channel,sel(c"averagePowerLevel"))
         let _=Cocoa.real(meter,sel(c"setDoubleValue:"),std.num.clamp(60.0+value.to_f64(),0.0,60.0))
         peak=std.num.max(peak,value)
         pause(60.0)
@@ -107,6 +118,14 @@ pub fn access_card(op:str,check:bool) -> u8 needs {Cocoa,Services,std.sys.Stdio}
     set(panel,c"setLevel:",3)
     if msg(alert,c"runModal")!=1000 {return 0}
     let allowed=if recording {Cocoa.allowed()} else {Services.trusted()}
+    if !allowed && app && recording {
+        let again=msg(cls(c"NSAlert"),c"new")
+        set(again,c"setMessageText:",ns("Still waiting for screen recording access"))
+        set(again,c"setInformativeText:",ns("If you enabled Cueframe, reopen it to apply the change. Your quick tour will resume here."))
+        set(again,c"addButtonWithTitle:",ns("Later"))
+        set(again,c"addButtonWithTitle:",ns("Reopen Cueframe"))
+        if msg(again,c"runModal")==1001 {std.sys.Stdio.write_out("relaunch") ?? return 1;return 0}
+    }
     std.sys.Stdio.write_out(if allowed {"Access enabled. Ready to go."} else {"Each capture checks again. Reopen Cueframe if macOS asks."}) ?? return 1
     0
 }

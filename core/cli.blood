@@ -8,7 +8,7 @@ priv fn usage() -> str {
   app [BUNDLE]                       Open the studio
   demo [--out DIR]                   Create an example capture
   record [--duration SECONDS] [--area | --recent | --window ID|pick|list | --display N | --iphone]
-         [--silent | --mic ID] [--labels] [--ocr] [--duck] [--after PROGRAM] [--clipboard]
+         [--silent | --mic ID] [--labels] [--ocr] [--live] [--duck --duck-level 20] [--smart] [--auto-send] [--after PROGRAM] [--clipboard]
   record NEW.scrawl --source desktop|x11|test --duration SECONDS
   screenshot [--window ID|pick|list | --area | --display N] [--out DIR]
   import MOVIE [--timeline JSON] [--out DIR] [--transcribe]
@@ -27,9 +27,11 @@ priv fn usage() -> str {
   recover BUNDLE | pin BUNDLE [--off] | compress-phone BUNDLE
   clean --days 0|7|30 [--dry-run]    Preview or apply retention
   send BUNDLE --clipboard | --session ID | --project DIR [--ssh HOST] [--retry] [--dry-run]
-  route [--project DIR] | retry | dev --origin ORIGIN --session ID
+  send BUNDLE --ssh HOST --copy-remote | --paste-remote
+  route [--project DIR] | retry | dev --origin ORIGIN --session ID | --project DIR | --from-page
+  route --explain BUNDLE [--title TEXT] [--terminal DIR] [--viewed ID] [--url URL] [--save]
   usb --device UDID --app BUNDLE_ID [--watch]   Collect iOS outbox files
-  link --scheme NAME --url URL [--qr FILE] | serve [--port PORT]
+  link --scheme NAME --url URL [--discover] [--qr FILE] | serve [--port PORT] [--session ID]
   skill | plan BUNDLE [--mark N] | rpc
 
 Use latest in place of BUNDLE to open the newest capture.

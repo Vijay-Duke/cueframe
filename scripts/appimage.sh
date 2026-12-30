@@ -15,7 +15,7 @@ curl -fLsS --retry 3 -H "Accept: application/octet-stream" \
   "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o "$stage/runtime" ||
   curl -fLsS --retry 3 "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$runtime" -o "$stage/runtime"
 echo "$digest  $stage/runtime" | sha256sum -c -
-cp -R assets docs LICENSE build/{cueframe,cueframe-viewer,cueframe-linux} "$stage/AppDir/"
+cp -R assets docs LICENSE build/{cueframe,cueframe-viewer,cueframe-linux,cueframe-panel} "$stage/AppDir/"
 cp assets/cueframe.png "$stage/AppDir/"
 cat > "$stage/AppDir/AppRun" <<'RUN'
 #!/bin/sh

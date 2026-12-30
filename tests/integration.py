@@ -149,6 +149,17 @@ class Integration(unittest.TestCase):
                 proc.terminate()
                 proc.communicate(timeout=5)
 
+    def test_discovery(self):
+        tools=self.d/"local tools"
+        tools.mkdir()
+        script=tools/"tailscale"
+        script.write_text("#!/bin/sh\necho 100.64.1.9\n")
+        script.chmod(0o700)
+        with patch.dict(os.environ,PATH=str(tools)+os.pathsep+os.environ["PATH"],CUEFRAME_INGEST_TOKEN="t"*40):
+            link=cue("link","--scheme","checkout","--discover","--https-port","8443")
+            self.assertIn("100.64.1.9%3A8443%2Fingest",link)
+            cue("link","--scheme","checkout","--discover","--https-port","65536",ok=False)
+
     def test_dev_pages(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
@@ -158,10 +169,10 @@ class Integration(unittest.TestCase):
         with patch.dict(os.environ,CUEFRAME_ROUTING_DIR=str(self.d/"registrations")):
             cue(*args,"https://example.com:3000",ok=False)
             proc = subprocess.Popen([APP,*args,origin],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-            def request(method,path,site=origin):
+            def request(method,path,site=origin,body=None):
                 conn = http.client.HTTPConnection("127.0.0.1",port,timeout=3)
                 try:
-                    conn.request(method,path,headers={"Origin":site})
+                    conn.request(method,path,body,headers={"Origin":site})
                     response = conn.getresponse()
                     return response.status,response.read()
                 finally:
@@ -184,6 +195,16 @@ class Integration(unittest.TestCase):
                 route = json.loads(cue("route","--registered"))
                 self.assertEqual(route["session"],"ses_fixture")
                 self.assertFalse(route["automatic"])
+                def register(tab,session,path="/focus"):
+                    return request("POST",path,body=json.dumps(dict(tab=tab,session=session)))[0]
+                self.assertEqual(register("old","ses_other"),400)
+                self.assertEqual(register("a","ses_fixture"),200)
+                self.assertEqual(register("b","ses_fixture"),200)
+                self.assertEqual(register("a","ses_fixture","/blur"),200)
+                self.assertEqual(json.loads(cue("route"))["tab"],"b")
+                self.assertEqual(register("b","ses_fixture","/blur"),200)
+                cue("route",ok=False)
+                self.assertEqual(request("POST","/focus")[0],200)
                 self.assertEqual(request("POST","/blur")[0],200)
                 cue("route","--registered",ok=False)
             finally:
@@ -229,6 +250,13 @@ class Integration(unittest.TestCase):
             try:
                 self.assertEqual(cue("route","--project",directory),"ses_last")
                 self.assertIn("%20",visits[0])
+                with patch.dict(os.environ,CUEFRAME_ROUTING_DIR=str(self.d/"routing")):
+                    rank=json.loads(cue("route","--explain",self.root,"--terminal",directory,"--viewed","ses_last"))
+                    self.assertEqual(rank["action"],"send")
+                    self.assertEqual(rank["session"],"ses_last")
+                    self.assertEqual([item["session"] for item in rank["ladder"]],["ses_last","ses_old"])
+                    tie=json.loads(cue("route",self.root,"--explain","--terminal",directory))
+                    self.assertEqual(tie["action"],"offer")
                 self.assertEqual(json.loads(cue("send",self.root,"--project",directory,"--dry-run"))["delivery"],"queue")
             finally:
                 api.shutdown()
@@ -257,6 +285,11 @@ class Integration(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking=yes",rows[0])
         self.assertIn("bundle/.",rows[1])
         self.assertIn("--session ses_remote",rows[2])
+        (stub/"ssh").write_text("#!/bin/sh\necho /home/agent\n")
+        with patch.dict(os.environ,PATH=str(stub)+os.pathsep+os.environ["PATH"],TEST_LOG=str(log)):
+            remote=cue("send",sample,"--ssh","user@my-agent","--copy-remote")
+            self.assertIn("/home/agent/Cueframe/cue-",remote)
+            self.assertNotIn(str(self.d),remote)
 
     def test_hook(self):
         hook=self.d/"on capture"
@@ -306,6 +339,15 @@ class Integration(unittest.TestCase):
                 self.assertIn("Queued",cue(*cmd,"--retry"))
                 receipt = next(queue.glob("*.json"))
                 self.assertEqual(json.loads(receipt.read_text())["attempts"],1)
+                image=dest/"contact-sheet.png"
+                original=image.read_bytes()
+                data=json.loads(receipt.read_text())
+                data["next"]=0
+                receipt.write_text(json.dumps(data))
+                image.write_bytes(original+b"changed")
+                self.assertIn("changed",cue("retry"))
+                self.assertEqual(len(records),1)
+                image.write_bytes(original)
                 self.assertIn("Sent",cue(*cmd))
                 self.assertFalse(receipt.exists())
                 self.assertIn("reroute",cue("send",dest,"--session","ses_wrong",ok=False))

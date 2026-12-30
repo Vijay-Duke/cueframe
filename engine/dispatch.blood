@@ -35,6 +35,11 @@ pub fn execute(a:Vec<str>) -> ResultData needs {std.sys.Env,std.sys.Process,std.
     }
     if op == "serve" || op == "dev" { return listen(args) }
     if op == "link" { return pairing(args) }
+    if op=="route" && args.contains("--explain") {
+        let ref=if args[1]=="--explain" {args.get_cloned(2) ?? ""} else {args[1].clone()}
+        let path=if ref=="latest" {library_items(library()).get_cloned(0) ?? return bad("No captures yet")} else {ref.clone()}
+        return explain(path,args)
+    }
     if op == "route" { return current_route() }
     if args.len() > 1 && args[1] == "latest" {
         args[1] = library_items(library()).get_cloned(0) ?? return bad("No captures yet")

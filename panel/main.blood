@@ -1,0 +1,124 @@
+namespace indicator
+
+extern service Gtk {
+    fn alive(pid:i32,signal:i32) -> i32="kill"
+    fn init(argc:u64,argv:u64) -> i32="gtk_init_check"
+    fn menu() -> u64="gtk_menu_new"
+    fn row(title:std.ffi.CStr) -> u64="gtk_menu_item_new_with_label"
+    fn append(menu:u64,row:u64)="gtk_menu_shell_append"
+    fn show(menu:u64)="gtk_widget_show_all"
+    fn indicator(id:std.ffi.CStr,icon:std.ffi.CStr,category:u32) -> u64="app_indicator_new"
+    fn status(id:u64,value:i32)="app_indicator_set_status"
+    fn attach(id:u64,menu:u64)="app_indicator_set_menu"
+    fn signal(id:u64,key:std.ffi.CStr,cb:(u64,u64)->(),data:u64,free:u64,flags:u32) -> u64="g_signal_connect_data"
+    fn store(id:u64,name:std.ffi.CStr,value:u64)="g_object_set_data"
+    fn load(id:u64,name:std.ffi.CStr) -> u64="g_object_get_data"
+    fn step(ctx:u64,wait:i32) -> i32="g_main_context_iteration"
+    fn atom(name:std.ffi.CStr,only:i32) -> u64="gdk_atom_intern"
+    fn get(atom:u64) -> u64="gtk_clipboard_get"
+    fn targets(p:u64,n:u32) -> u64="gtk_target_list_new"
+    fn texts(p:u64,info:u32)="gtk_target_list_add_text_targets"
+    fn images(p:u64,info:u32,writable:i32)="gtk_target_list_add_image_targets"
+    fn table(p:u64,mut count:i32) -> u64="gtk_target_table_new_from_list"
+    fn assign(id:u64,table:u64,n:u32,provide_data:(u64,u64,u32,u64)->(),clear:(u64,u64)->(),owner:u64) -> i32="gtk_clipboard_set_with_owner"
+    fn copy(text:std.ffi.CStr) -> u64="g_strdup"
+    fn free(p:u64)="g_free"
+    fn unref(p:u64)="g_object_unref"
+    fn png(path:std.ffi.CStr,error:u64) -> u64="gdk_pixbuf_new_from_file"
+    fn text(id:u64,p:u64,n:i32) -> i32="gtk_selection_data_set_text"
+    fn picture(id:u64,p:u64) -> i32="gtk_selection_data_set_pixbuf"
+}
+priv fn action(id:u64,index:u64) needs {Gtk} {Gtk.store(id,c"clicked",index)}
+priv fn supply(id:u64,data:u64,kind:u32,owner:u64) needs {Gtk} {
+    let _=id
+    if kind==1 {let _=Gtk.text(data,Gtk.load(owner,c"text"),-1)}
+    else {let _=Gtk.picture(data,Gtk.load(owner,c"image"))}
+}
+priv fn clear(id:u64,owner:u64) {let _=id;let _=owner}
+
+@repr(C)
+pub struct Key {
+    a:u64=0,b:u64=0,c:u64=0,d:u64=0,e:u64=0,f:u64=0,g:u64=0,h:u64=0,i:u64=0,j:u64=0
+    flags:u32=0,code:u32=0,k:u64=0,l:u64=0,m:u64=0,n:u64=0,o:u64=0,p:u64=0,q:u64=0,r:u64=0,s:u64=0,t:u64=0,u:u64=0,v:u64=0,w:u64=0,x:u64=0
+}
+extern service X {
+    fn open(name:u64) -> u64="XOpenDisplay"
+    fn root(d:u64) -> u64="XDefaultRootWindow"
+    fn code(d:u64,sym:u64) -> u8="XKeysymToKeycode"
+    fn grab(d:u64,key:i32,mask:u32,id:u64,owner:i32,p:i32,k:i32) -> i32="XGrabKey"
+    fn next(d:u64,kind:i32,mut event:Key) -> i32="XCheckTypedEvent"
+    fn errors(handler:(u64,u64)->i32) -> u64="XSetErrorHandler"
+}
+priv fn skipped(d:u64,e:u64) -> i32 {let _=d;let _=e;0}
+pub fn main() -> u8 {
+    provide {std.sys.Host,Gtk,X} {
+        let args=std.os.args()
+        if args.len()<2 || Gtk.init(0,0)==0 {return 1}
+        let pid=std.num.parse_u64(args.get_cloned(2) ?? "0") ?? 0
+        let path=args[0]
+        let dir=std.path.parent(path) ?? return 1
+        let menu=Gtk.menu()
+        let names=["Record or finish","Paste latest","Take screenshot","Record area","Record window","Open latest","Library","Settings","Quit Cueframe"]
+        let commands=["record","paste","quick","area","window","latest","library","settings","quit"]
+        let buttons:Vec<u64> = []
+        for i in 0..names.len() {
+            let row=provide {std.mem.Arena} {Gtk.row(std.ffi.CStr.from_str(names[i]) ?? return 2)}
+            Gtk.append(menu,row)
+            let _=Gtk.signal(row,c"activate",action,i+1,0,0)
+            buttons.push(row)
+        }
+        Gtk.show(menu)
+        let tray=provide {std.mem.Arena} {Gtk.indicator(c"cueframe",std.ffi.CStr.from_str(args[1]) ?? return 2,0)}
+        Gtk.attach(tray,menu)
+        Gtk.status(tray,1)
+        let clip=Gtk.get(Gtk.atom(c"CLIPBOARD",0))
+        let targets=Gtk.targets(0,0)
+        Gtk.texts(targets,1)
+        Gtk.images(targets,2,1)
+        let count:i32=0
+        let table=Gtk.table(targets,mut count)
+        let d=if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() {X.open(0)} else {0}
+        let keys:Vec<u32> = []
+        if d!=0 {
+            let _=X.errors(skipped)
+            for sym in [115u64,118,52] {
+                let key=X.code(d,sym).to_u32()
+                keys.push(key)
+                for flags in [9u32,11,25,27] {let _=X.grab(d,key.to_i32(),flags,X.root(d),0,1,1)}
+            }
+        }
+        let event=Key {}
+        let message="$path.clip"
+        while std.sys.Fs.exists(dir) ?? false {
+            if pid>0 && Gtk.alive(pid.to_i32(),0)!=0 {break}
+            while Gtk.step(0,0)!=0 {}
+            let op:u64=0
+            for row in buttons {
+                let value=Gtk.load(row,c"clicked")
+                if value!=0 {op=value;Gtk.store(row,c"clicked",0)}
+            }
+            if d!=0 && X.next(d,2,mut event)!=0 {
+                for i in 0..keys.len() {if keys[i]==event.code {op=i+1}}
+            }
+            if op>0 {std.sys.Fs.write_atomic(path,commands[op-1]) ?? break}
+            if std.sys.Fs.exists(message) ?? false {
+                let brief=std.sys.Fs.read_text(message) ?? break
+                provide {std.mem.Arena} {
+                    let image=Gtk.png(std.ffi.CStr.from_str("$path.png") ?? break,0)
+                    if image!=0 {
+                        let old=Gtk.load(menu,c"image")
+                        if old!=0 {Gtk.unref(old);Gtk.free(Gtk.load(menu,c"text"))}
+                        Gtk.store(menu,c"image",image)
+                        Gtk.store(menu,c"text",Gtk.copy(std.ffi.CStr.from_str(brief) ?? break))
+                        if Gtk.assign(clip,table,count.to_u32(),supply,clear,menu)!=0 {
+                            std.sys.Fs.write_atomic("$path.ready","ok") ?? break
+                        }
+                    }
+                }
+                std.sys.Fs.remove(message) ?? break
+            }
+            std.sys.Clock.sleep(std.time.millis(30))
+        }
+        0
+    }
+}
