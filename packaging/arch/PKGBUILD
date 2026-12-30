@@ -1,5 +1,5 @@
 pkgname=cueframe-bin
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='Capture and annotate screen feedback'
 arch=('x86_64' 'aarch64')
@@ -15,8 +15,8 @@ source_aarch64=("Cueframe-${pkgver}-linux-arm64.AppImage::${url}/releases/downlo
 noextract=("Cueframe-${pkgver}-linux-x64.AppImage" "Cueframe-${pkgver}-linux-arm64.AppImage")
 options=('!strip')
 sha256sums=('0fdfc2e8204ca0f37a962ab5ec6f76f9b4bcafe66a73ed9430789d882e89a207')
-sha256sums_x86_64=('631985ed9164caa7c63f2eee5a7f8584cf89d6aff3fe1f67472f8a318ced3b1c')
-sha256sums_aarch64=('f1aadc4d382675d42066315c7562ffebf3b739eb810daa7ae29ff743e909ca56')
+sha256sums_x86_64=('30f16b28d0ccbc19c480e4e2e63bd16fd8674cbf136a022ff93d10f048db9bb0')
+sha256sums_aarch64=('d3fbbe70cb1f3677a93e89286b7d52e553840e46324bc509272888d138fd3834')
 package() {
   local target=x64
   if [[ $CARCH = aarch64 ]]; then target=arm64; fi

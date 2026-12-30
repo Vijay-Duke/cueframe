@@ -6,17 +6,19 @@ The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e]
 
 | Check | Result |
 |---|---|
-| Blood on the main package | Type check, zero lint findings, 32 tests passed |
-| Desktop studio | 22 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, quick tour, brief editor and settings |
+| Blood on the main package | Type check, zero lint findings, 33 tests passed |
+| Desktop studio | 23 tests passed, including shared core tests, selection and mask export. Mac headless snapshots rendered the main screen, quick tour, brief editor and settings |
 | Apple helper | Entry-point check, nine unit tests, recording and direct phone delegate callbacks, and permission panel construction passed |
 | Win32 helper | Two unit tests passed. A disposable GitHub Windows desktop exercised tray command dispatch, the native overlay, captured a screenshot, recorded a desktop movie, and verified both bundles |
 | Integration suite | 34 passed locally, including two-way Scrawl compatibility |
 | Mac lifecycle | Launched the packaged app with an isolated library, exercised Library, the first and fifth recent entries, all six settings panes, latest, export and quit through the menu channel. FFprobe verified a nine-second MP4 |
 | Live capture | Repeated local recordings of a dedicated test window for about three seconds without microphone input. Verified the resulting frames, duration and separate window-only screenshot |
 | iOS | Device and simulator static libraries packaged as an XCFramework. The arm64 simulator linked a C consumer, attached and removed a long-press recognizer and passive observer on a UIKit view, emitted a timeline, packaged a pending upload, and round-tripped it through the desktop CLI |
-| Offline speech | Installed the two digest-pinned assets in a temporary folder. On Apple silicon and Ubuntu ARM64, Parakeet returned 23 and 3 timed words for its two included fixtures. The short transcript matched the expected phrase |
+| Offline speech | Installed the two digest-pinned assets in a temporary folder. On Apple silicon and Ubuntu ARM64, Parakeet returned 23 and 3 timed words for its two included fixtures. The short transcript matched the expected phrase. Both fixtures also passed on Windows using the new absolute-path regression test |
 | Distribution | Verified Mac ad-hoc signing, DMG checksum, extracted ZIP, sample opening, report generation and file integrity. Homebrew resolved the cask using a temporary local tap. An isolated home verified skill output, command installation and preservation of an existing file and link |
-| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52663020031) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52663020143) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+| Linux and Windows | [Portable checks](https://github.com/Vijay-Duke/cueframe/actions/runs/52663942411) and [desktop builds](https://github.com/Vijay-Duke/cueframe/actions/runs/52663942398) used the shipped Linux and Windows application sources. Both Linux builds checked the AppImage, isolated X11 recording, both clipboard formats, shortcuts, marker, click, ink, region, window, finish, cancel, PipeWire stream and synchronized PulseAudio input. The Linux portal test substitutes D-Bus consent responses. It uses real libportal, GStreamer and PipeWire |
+
+The [0.3.0 download test](https://github.com/Vijay-Duke/cueframe/actions/runs/52663598330) exposed a Windows bug when creating audio.wav at an absolute path. The 0.3.1 fix keeps the drive letter or share when resolving a new output. Windows CI now runs this scenario with the real offline model before uploading any candidate. The iOS SDK was unchanged. A second simulator run linked against the actual distributed SDK and produced four keyframes and two marks after an initial wait for UIKit on a fresh device.
 
 The catalog check verifies all 83 names, statuses and behavior descriptions, numbered source links and evidence entries. The [inventory](inventory.md) includes 65 stable features, six experiments, six branches and six proposals. This is a scope check. A test for one part of a row cannot demonstrate the entire interaction across every platform.
 
