@@ -31,6 +31,9 @@ def respond(sender, options, body):
     path = handle(sender, "request", options["handle_token"])
     req = Request(bus, path)
     req.sender=sender
+    if os.path.exists("hold") and "streams" in body:
+        open("waiting", "w").close()
+        return path
     GLib.timeout_add(60, req.reply, body, 1 if os.path.exists("deny") else 0)
     return path
 

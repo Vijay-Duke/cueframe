@@ -17,7 +17,7 @@ pub fn main() -> u8 {
             let portal=Portal.portal()
             if portal==0 {return 2}
             defer Portal.release(portal)
-            let session=authorize(portal,mode=="window")
+            let session=authorize(portal,mode=="window",args[2])
             if session==0 {return 11}
             defer {Portal.close_session(session);Portal.release(session)}
             let stream=node(session)

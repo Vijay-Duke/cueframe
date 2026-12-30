@@ -57,6 +57,25 @@ priv fn brief_text(s:Review) -> str {
     cueframe.brief(cueframe.Request {op:"brief",title:s.title.clone(),capture:s.doc.clone(),path:if s.paths {s.root.clone()} else {""},
         template:templates[s.prefs.mode].clone(),narration:s.voice,selected:chosen(s)}).text
 }
+priv fn encoded(log:str,total:u64) -> u64 {
+    if total==0 {return 0}
+    let t:u64=0
+    for line in log.split("\n") {
+        if line.starts_with("out_time_us=") {
+            let us=std.num.parse_u64(line[12..line.len()].trim()) ?? continue
+            t=std.num.max(t,us/1000)
+        }
+    }
+    // Keep the last percent until the muxer exits successfully.
+    std.num.min(99,(std.num.min(t,total).to_f64()*100.0/total.to_f64()).to_u64())
+}
+
+test "movie progress ignores nonnumeric records and waits for muxing" {
+    assert encoded("out_time_us=N/A\nout_time_us=3100000\nout_time_us=2000",10000)==31
+    assert encoded("out_time_us=9000000\n",4000)==99
+    assert encoded("",0)==0
+}
+
 priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:Vec<str>) -> bool needs {ui.WindowHost,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Env} {
     let dir=cueframe.scratch()
     if dir.is_empty() {s.notice="No temporary space";return true}
@@ -66,6 +85,9 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
     let stop=std.path.join(dir,"finish")
     let cmd=std.sys.command(cueframe.sibling("cueframe"))
     cmd.args=params.clone()
+    let exporting=params[0]=="export"
+    let stats=std.path.join(dir,"encoding")
+    if exporting {cmd.args.push("--progress-folder");cmd.args.push(dir.clone())}
     let rec=params[0]=="record" || params[0]=="screenshot"
     if rec {cmd.args.push("--stop-file");cmd.args.push(stop.clone())}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.File {path:path.clone()},stderr:.File {path:err.clone()},own_group:false,reset_sigpipe:true}) ?? {
@@ -84,8 +106,13 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
     loop {
         if (std.sys.IoChild.try_wait(mut child) ?? break).is_some() { break }
         let ms=(std.sys.Clock.now()-start)/1000000
-        if show {let _=cueframe.save(progress,"Export  ${cueframe.clock(ms)}")}
-        s.notice=if rec && !finished {"Capturing    ${cueframe.clock(ms)}"} else {"Processing    ${cueframe.clock(ms)}"}
+        let status=if exporting {
+            let total=std.num.parse_u64(std.sys.Fs.read_text("$stats.length") ?? "") ?? 0
+            let percent=encoded(std.sys.Fs.read_text(stats) ?? "",total)
+            "Export  $percent%    ${cueframe.clock(ms)}"
+        } else {""}
+        if show {let _=cueframe.save(progress,status)}
+        s.notice=if exporting {status.clone()} else if rec && !finished {"Capturing    ${cueframe.clock(ms)}"} else {"Processing    ${cueframe.clock(ms)}"}
         scene.invalidate()
         let kind=scene.step_host(s,mut sh)
         let _=sh.present(mut scene,kind,true)
@@ -109,7 +136,10 @@ priv fn worker(mut s:Review,mut sh:ui.Window,mut scene:ui.Scene<Action>,params:V
         s.notice=(std.sys.Fs.read_text(err) ?? "Action failed").trim()
     } else if cueframe.file(std.path.join(result,"scrawl.json")) {
         swap(mut sh,mut s,result)
-        if rec && s.prefs.stack && !s.channel.is_empty() {
+        if rec && s.prefs.auto_copy && (s.win || s.linux) && s.root==result {
+            s.one=false;s.copy_requested=true
+        }
+        if rec && s.mac && s.prefs.stack && !s.channel.is_empty() {
             populate(mut s)
             let cards:Vec<Recent> = []
             for i in 0..std.num.min(3,s.roots.len()) {cards.push(Recent {title:clip(s.titles[i],48),path:std.path.join(s.roots[i],"contact-sheet.png")})}
@@ -199,6 +229,17 @@ pub fn main() -> u8 {
                 }
                 else if command=="export-latest" || command.starts_with("copy-") {s.pending=command.clone()}
                 else if command=="library" {s.mode=1;s.pending="library";sh.set_visible(true)}
+                else if command.starts_with("route-") {
+                    let i=std.num.parse_u64(command[6..command.len()]) ?? s.roots.len()
+                    if i<s.roots.len() {
+                        let selected=s.roots[i].clone()
+                        if s.root!=selected {swap(mut sh,mut s,selected)}
+                        if s.root==selected {
+                            s.mode=2;s.pane=4;sh.set_visible(true)
+                            s.notice="Review the session before sending the full capture"
+                        }
+                    }
+                }
                 else if command.starts_with("recent-") {
                     let i=std.num.parse_u64(command[7..command.len()]) ?? s.roots.len()
                     if i<s.roots.len() {s.entry=i;s.pending="switch";sh.set_visible(true)}

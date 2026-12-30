@@ -3,7 +3,7 @@ namespace apple
 // Only used when both Accessibility labels and suggested sessions are on.
 // Keep these hints out of the saved movie, manifest and routing receipt.
 @derive(std.Json)
-priv struct FocusHints {title:str="",document:str="",terminal:str=""}
+priv struct FocusHints {title:str="",document:str="",terminal:str="",bundle:str=""}
 
 priv fn attr_text(item:u64,name:str) -> str needs {System,Cocoa} {
     let value:u64=0
@@ -25,6 +25,11 @@ priv fn focus_hints() -> FocusHints needs {System,Cocoa,Services} {
     if System.attribute(app,ns("AXFocusedWindow"),mut window)!=0 || window==0 {return FocusHints {}}
     defer Cocoa.release(window)
     let result=FocusHints {}
+    let pid:i32=0
+    if Services.pid(app,mut pid)==0 && pid>0 {
+        let running=arg(cls(c"NSRunningApplication"),c"runningApplicationWithProcessIdentifier:",pid.to_u64())
+        result.bundle=string(msg(running,c"bundleIdentifier"))
+    }
     let title=attr_text(window,"AXTitle")
     if title.len()<=256 {result.title=title.clone()}
     let doc=attr_text(window,"AXDocument")
@@ -33,13 +38,22 @@ priv fn focus_hints() -> FocusHints needs {System,Cocoa,Services} {
         let parts=doc.split("/")
         if parts.len()>=3 {
             let host=parts[2].split("?")[0].split("#")[0]
-            if host.starts_with("localhost:") || host.starts_with("127.0.0.1:") {
-                result.document="${parts[0]}//$host"
+            if !host.contains("@") {
+                result.document=doc.split("?")[0].split("#")[0].clone()
             }
         }
     } else if doc.starts_with("file:///") {
         let url=arg(cls(c"NSURL"),c"URLWithString:",ns(doc))
         result.terminal=string(msg(url,c"path"))
+    }
+    if result.bundle=="com.mitchellh.ghostty" {
+        let source="tell application id \"com.mitchellh.ghostty\"\nset pane to focused terminal of selected tab of front window\nreturn {working directory of pane, name of pane}\nend tell"
+        let script=arg(msg(cls(c"NSAppleScript"),c"alloc"),c"initWithSource:",ns(source))
+        let answer=arg(script,c"executeAndReturnError:",0)
+        let folder=string(msg(arg(answer,c"descriptorAtIndex:",1),c"stringValue"))
+        let pane=string(msg(arg(answer,c"descriptorAtIndex:",2),c"stringValue"))
+        if folder.starts_with("/") && folder.len()>1 {result.terminal=folder.clone()}
+        if pane.len()>0 && pane.len()<=256 {result.title=pane.clone()}
     }
     result
 }

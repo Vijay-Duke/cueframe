@@ -212,13 +212,27 @@ priv fn more(mut sh:ui.Window,mut s:Review) -> Vec<str> needs {ui.WindowHost,std
         s.prefs.device=next
         s.pending="prefs"
     }
+    if job=="practice" {
+        let key=if s.prefs.alt {"⌃⌥⇧"} else {"⌥⇧"}
+        let _=cueframe.launch(cueframe.sibling("cueframe-apple"),["guide","$key${std.text.upper(s.prefs.record_key)}"],"","")
+        return []
+    }
     if job=="permission" || job=="accessibility" {
         let reply=pick([job.clone()])
+        if reply=="screen-ready" {
+            s.notice="Screen recording access enabled"
+            if !s.channel.is_empty() {let _=cueframe.save("${s.channel}.granted",if s.mode==2 {"permissions"} else {"tour"})}
+            return []
+        }
         if reply=="relaunch" && !s.channel.is_empty() {
-            let _=cueframe.save("${s.channel}.restart","reopen")
+            let _=cueframe.save("${s.channel}.restart",if s.mode==2 {"permissions"} else {"tour"})
             return []
         }
         s.notice=if reply.is_empty() {"Open Privacy & Security in System Settings"} else {reply}
+    }
+    if job=="releases" && mac && !s.channel.is_empty() {
+        let _=cueframe.save("${s.channel}.updates","check")
+        return []
     }
     if job=="releases" || job=="sample" {
         let path=if job=="releases" {"https://github.com/Vijay-Duke/cueframe/releases"} else {std.path.join(cueframe.assets(),"invite.mp4")}

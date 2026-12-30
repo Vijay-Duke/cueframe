@@ -1,0 +1,104 @@
+namespace apple
+
+// A detached signature authenticates both the version and the ZIP digest.
+// All downloads are from fixed Cueframe URLs. Never run an installer script.
+extern service Swap {
+    fn exchange(first:std.ffi.CStr,second:std.ffi.CStr,mode:u32) -> i32="renamex_np"
+}
+@derive(std.Json)
+priv struct Release {version:str,sha256:str}
+priv fn serial(v:str) -> u64 {
+    let parts=v.split(".")
+    if parts.len()!=3 {return 0}
+    let n:u64=0
+    for p in parts {
+        let part=std.num.parse_u64(p) ?? return 0
+        if part>99999 || "$part"!=p {return 0}
+        n=n*100000+part
+    }
+    n
+}
+priv fn bundle_path() -> str needs {Cocoa} {
+    string(msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundlePath"))
+}
+priv fn current_version() -> str needs {Cocoa} {
+    string(arg(msg(cls(c"NSBundle"),c"mainBundle"),c"objectForInfoDictionaryKey:",ns("CFBundleShortVersionString")))
+}
+pub fn direct_install() -> bool needs {Cocoa,std.sys.Env,std.sys.Fs} {
+    let path=bundle_path()
+    let home=std.sys.Env.var("HOME") ?? return false
+    if path!="/Applications/Cueframe.app" && path!="$home/Applications/Cueframe.app" {return false}
+    (std.sys.Fs.resolve(path) ?? "")==path && serial(current_version())>0
+}
+priv fn run_update(exe:str,args:Vec<str>) -> bool needs {std.sys.Process} {
+    let cmd=std.sys.command(exe)
+    cmd.args=args.clone()
+    cmd.timeout_ns=60000000000
+    let status=std.sys.Process.run_status(cmd) ?? return false
+    status.status==(.Code {code:0})
+}
+priv fn download(url:str,target:str) -> bool needs {std.sys.Process} {
+    run_update("/usr/bin/curl",["-q","--fail","-LsS","--proto","=https","--proto-redir","=https","--max-time","45","--max-filesize","64000000","-o",target.clone(),url.clone()])
+}
+priv fn verified(feed:str,work:str) -> Option<Release> needs {std.sys.Fs,std.sys.Process} {
+    let key="-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3FxtknAIO+at9IhKoaBKoVLoOKOL\ngv116M+BT7WhCXXIsirK5n8c9b/S7bchukwMSyiOjEnDnCTZua0ojxN5Lw==\n-----END PUBLIC KEY-----\n"
+    std.sys.Fs.write_atomic("$work/key.pem",key) ?? return .None
+    // Verify a private snapshot, then parse exactly those bytes.
+    let raw=std.sys.Fs.read_text("$feed/mac.json") ?? return .None
+    if raw.len()>512 {return .None}
+    std.sys.Fs.write_atomic("$work/payload",raw) ?? return .None
+    if !run_update("/usr/bin/openssl",["dgst","-sha256","-verify","$work/key.pem","-signature","$feed/mac.sig","$work/payload"]) {return .None}
+    let info=std.json.decode<Release>(raw) ?? return .None
+    if serial(info.version)==0 || info.sha256.len()!=64 {return .None}
+    .Some(info)
+}
+priv fn fetch(work:str) -> Option<Release> needs {std.sys.Process,std.sys.Fs} {
+    let base="https://raw.githubusercontent.com/Vijay-Duke/cueframe/main/updates"
+    for file in ["mac.json","mac.sig"] {
+        if !download("$base/$file","$work/$file") {return .None}
+    }
+    verified(work,work)
+}
+pub fn check_version() -> str needs {std.sys.Process,std.sys.Clock,std.sys.Fs,std.sys.Env,Cocoa} {
+    let dir=std.path.join(std.sys.temp_dir(),"cue-check-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
+    std.sys.Fs.create_dir_mode(dir,448) ?? return "Could not create update folder."
+    defer std.sys.Fs.remove_tree(dir) ?? ()
+    let info=fetch(dir) ?? return "Could not verify the update feed."
+    if serial(info.version)>serial(current_version()) {"Cueframe ${info.version} is available."} else {"This version is up to date."}
+}
+// Swap the complete app on the same filesystem after the viewer exits.
+// A failed swap leaves the installed app untouched.
+pub fn upgrade(local:str) -> u8 needs {Swap,Cocoa,std.sys.Process,std.sys.Clock,std.sys.Fs,std.sys.Env} {
+    if !direct_install() {return 1}
+    let app=bundle_path()
+    let parent=std.path.parent(app) ?? return 1
+    let stage="$parent/.cueframe-update-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    std.sys.Fs.create_dir_mode(stage,448) ?? return 2
+    defer std.sys.Fs.remove_tree(stage) ?? ()
+    let info=if local.is_empty() {fetch(stage) ?? return 3} else {verified(local,stage) ?? return 3}
+    if serial(info.version)<=serial(current_version()) {return 0}
+    let stem="Cueframe-${info.version}-macos-arm64"
+    let zip="$stage/download.zip"
+    if local.is_empty() {
+        if !download("https://github.com/Vijay-Duke/cueframe/releases/download/v${info.version}/$stem.zip",zip) {return 4}
+    } else {
+        let _=std.sys.Fs.copy_file_with("$local/$stem.zip",zip,std.sys.CopyOptions {overwrite:.FailIfExists}) ?? return 4
+    }
+    let bytes=std.sys.Fs.read(zip) ?? return 5
+    if std.enc.hex_str(std.crypto.sha256(bytes))!=info.sha256 {return 5}
+    if !run_update("/usr/bin/ditto",["-x","-k",zip.clone(),"$stage/extracted"]) {return 6}
+    let next="$stage/extracted/$stem/Cueframe.app"
+    if !run_update("/usr/bin/codesign",["--verify","--deep","--strict",next.clone()]) {return 7}
+    let bundle=arg(cls(c"NSBundle"),c"bundleWithPath:",ns(next))
+    if string(msg(bundle,c"bundleIdentifier"))!="io.github.vijay-duke.cueframe" ||
+       string(arg(bundle,c"objectForInfoDictionaryKey:",ns("CFBundleShortVersionString")))!=info.version {return 8}
+    provide {std.mem.Arena} {
+        if Swap.exchange(std.ffi.CStr.from_str(app) ?? return 9,std.ffi.CStr.from_str(next) ?? return 9,2)!=0 {return 9}
+    }
+    0
+}
+test "update versions are canonical, ordered and cannot form a path" {
+    assert serial("1.0.0")>serial("0.99.200")
+    assert serial("0.10.0")>serial("0.9.11")
+    for v in ["1.0","2.0.1/..","0.03.4","1.100000.3","-1.0.0","1.2.3+xx",""] {assert serial(v)==0}
+}

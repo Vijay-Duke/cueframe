@@ -141,6 +141,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
             v.row("guide",ui.Box {style:tile,pad:ui.Insets.all(8.0),gap:14.0,align:.Center}) {mut v =>
                 v.label_styled("${s.prefs.tour+1} / 4",green)
                 v.col("hint",ui.Box {w:.Fill}) {mut v => v.label_styled(tips[s.prefs.tour],normal)}
+                if s.mac && s.prefs.tour==1 {v.button_styled("practice","Watch shortcut  ·  11s",low,.Job("practice"))}
                 if s.prefs.tour==1 {v.button_styled("guide-demo","Watch example",low,.Job("sample"))}
                 if s.mac && s.prefs.tour==2 {v.button_styled("guide-permission","Permissions",low,.Job("permission"))}
                 if s.prefs.tour<3 {v.button_styled("skip","Skip",low,.Field("skip"))}
@@ -247,6 +248,7 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             }
                         } else if s.pane==1 {
                             v.label_styled("Recording",green)
+                            v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
                             v.button_styled("model","Install offline Parakeet",low,.Job("model"))
                             if s.mac {
                                 v.button_styled("mic",if s.prefs.mic {"Microphone on"} else {"Microphone off"},low,.Field("mic"))
@@ -257,7 +259,6 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                                 if s.prefs.duck {v.button_styled("level","Playback level   ${s.prefs.duck_level}%",low,.Field("level"))}
                                 v.button_styled("ocr",if s.prefs.ocr {"Read text under marks on"} else {"Read text under marks off"},low,.Field("ocr"))
                                 v.button_styled("labels",if s.prefs.labels {"Accessibility labels on"} else {"Accessibility labels off"},low,.Field("labels"))
-                                v.button_styled("auto",if s.prefs.auto_copy {"Auto-copy on"} else {"Auto-copy off"},low,.Field("auto"))
                             }
                             if s.win {
                                 v.button_styled("labels",if s.prefs.labels {"UI Automation labels on"} else {"UI Automation labels off"},low,.Field("labels"))
@@ -306,8 +307,8 @@ priv fn draw_studio(s: Review,mut v: ui.View<Action>) {
                             v.button_styled("send","Send full bundle to session",low,.Job("send"))
                             v.button_styled("rank","Explain suggested session",low,.Job("rank"))
                         } else {
-                            v.label_styled("Cueframe 0.3.1   /   Blood",green)
-                            v.button_styled("check","Check releases",low,.Job("releases"))
+                            v.label_styled("Cueframe 0.4.0   /   Blood",green)
+                            v.button_styled("check","Check for Updates…",low,.Job("releases"))
                             v.button_styled("sample","Watch example",low,.Job("sample"))
                         }
                     }

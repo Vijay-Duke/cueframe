@@ -1,7 +1,7 @@
 namespace cueframe
 
 @derive(std.Json)
-priv struct FocusHints {title:str="",document:str="",terminal:str="",project:str=""}
+priv struct FocusHints {title:str="",document:str="",terminal:str="",project:str="",bundle:str="",checkout:str="",publisher:str="",writes:Vec<WriteHint> = []}
 
 priv fn loopback_url(value:str) -> str {
     let parts=value.split("/")
@@ -36,13 +36,15 @@ priv fn local_folder(url:str) -> str needs {std.sys.Process,std.sys.Fs} {
     let path=lines[2][1..lines[2].len()]
     if path.len()>1 && directory(path) {path.clone()} else {""}
 }
-priv fn hints_for(args:Vec<str>) -> FocusHints needs {std.sys.Process,std.sys.Fs} {
+priv fn hints_for(args:Vec<str>) -> FocusHints needs {std.sys.Process,std.sys.Fs,std.sys.Env} {
     let hints=FocusHints {}
     if std.os.target_os()==1 && args.get_cloned(0)==.Some("record") && args.contains("--smart") && args.contains("--labels") && !args.contains("--iphone") {
         let raw=tool(apple_path(),["routing-hints"],"") ?? ""
         hints=std.json.decode<FocusHints>(raw) ?? FocusHints {}
     }
-    hints.project=local_folder(flag(args,"--url") ?? hints.document.clone())
+    let url=flag(args,"--url") ?? hints.document.clone()
+    hints.project=local_folder(url)
+    if !url.is_empty() || !hints.bundle.is_empty() {publishing(mut hints,url)}
     hints
 }
 test "local project discovery ignores paths, secrets, credentials and non-loopback hosts" {

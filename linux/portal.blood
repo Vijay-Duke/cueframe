@@ -14,10 +14,8 @@ extern service Portal {
     fn release(id:u64) = "g_object_unref"
     fn store(id:u64,key:std.ffi.CStr,value:u64)="g_object_set_data"
     fn load(id:u64,key:std.ffi.CStr) -> u64="g_object_get_data"
-    fn event_loop(parent:u64,active:i32) -> u64="g_main_loop_new"
-    fn run(id:u64)="g_main_loop_run"
-    fn quit(id:u64)="g_main_loop_quit"
-    fn destroy(id:u64)="g_main_loop_unref"
+    fn cancellable() -> u64="g_cancellable_new"
+    fn cancel(id:u64)="g_cancellable_cancel"
     fn poll(id:u64,block:i32) -> i32="g_main_context_iteration"
     fn count(data:u64) -> u64="g_variant_n_children"
     fn child(data:u64,index:u64) -> u64="g_variant_get_child_value"
@@ -25,26 +23,39 @@ extern service Portal {
     fn unref(data:u64)="g_variant_unref"
     fn close(fd:i32) -> i32="close"
 }
-priv fn created(id:u64,result:u64,token:u64) needs {Portal} {
+priv fn created(id:u64,result:u64,_token:u64) needs {Portal} {
     let session=Portal.created(id,result,0)
     Portal.store(id,c"session",session)
-    Portal.quit(token)
+    Portal.store(id,c"answered",1)
 }
-priv fn started(id:u64,result:u64,token:u64) needs {Portal} {
+priv fn started(id:u64,result:u64,_token:u64) needs {Portal} {
     if Portal.started(id,result,0)!=0 {Portal.store(id,c"ready",1)}
-    Portal.quit(token)
+    Portal.store(id,c"answered",1)
 }
 
-pub fn authorize(portal:u64,window:bool) -> u64 needs {Portal} {
-    let token=Portal.event_loop(0,0)
-    defer Portal.destroy(token)
-    Portal.create(portal,if window {2} else {1},0,2,0,0,0,created,token)
-    Portal.run(token)
+// Never block the GLib context inside an unattended permission dialog.
+// The callback owns no pointer to the waiting stack if cancellation wins.
+priv fn answer(id:u64,cancel:u64,stop:str) -> bool needs {Portal,std.sys.Fs,std.sys.Clock} {
+    loop {
+        let _=Portal.poll(0,0)
+        if !stop.is_empty() && (std.sys.Fs.exists(stop) ?? false) {
+            Portal.cancel(cancel)
+            let _=Portal.poll(0,0)
+            return false
+        }
+        if Portal.load(id,c"answered")!=0 {return true}
+        std.sys.Clock.sleep(std.time.millis(16))
+    }
+}
+pub fn authorize(portal:u64,window:bool,stop:str) -> u64 needs {Portal,std.sys.Fs,std.sys.Clock} {
+    let cancel=Portal.cancellable()
+    defer Portal.release(cancel)
+    Portal.create(portal,if window {2} else {1},0,2,0,0,cancel,created,0)
+    if !answer(portal,cancel,stop) {return 0}
     let session=Portal.load(portal,c"session")
     if session==0 {return 0}
-    Portal.start(session,0,0,started,token)
-    Portal.run(token)
-    if Portal.load(session,c"ready")==0 {
+    Portal.start(session,0,cancel,started,0)
+    if !answer(session,cancel,stop) || Portal.load(session,c"ready")==0 {
         Portal.close_session(session)
         Portal.release(session)
         return 0

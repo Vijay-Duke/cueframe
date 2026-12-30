@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
             time.sleep(.05)
         assert directory is not None
         path=directory/"command"
-        for action in ["library","recent-4","recent-0","settings-general","settings-recording","settings-storage",
+        for action in ["library","recent-4","route-2","recent-0","settings-general","settings-recording","settings-storage",
                        "settings-permissions","settings-agents","settings-about","latest","export-latest","quit"]:
             path.write_text(action)
             for _ in range(300):
@@ -37,7 +37,11 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not path.exists(),action
             print("Studio accepted",action)
             if action=="export-latest":
+                saw_progress=False
                 for _ in range(250):
+                    stats=directory/"command.progress"
+                    if stats.exists() and "%" in stats.read_text():
+                        saw_progress=True
                     videos=list(work.glob("Movies/Cueframe/*.mp4"))
                     assert proc.poll() is None
                     if len(videos)==1:
@@ -48,6 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     time.sleep(.1)
                 else:
                     raise AssertionError("Latest capture was not exported as a playable video")
+                assert saw_progress
                 print("Verified menu export",probe.stdout.strip(),"seconds")
         assert proc.wait(timeout=10)==0 and not directory.exists()
     finally:

@@ -42,7 +42,7 @@ priv fn url_op(url:str) -> str {
         _ => "",
     }
 }
-pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+pub fn tray(app:u64,check:bool) -> u8 needs {Swap,Phone,Cocoa,Bridge,Tray,Services,objc.BlockRuntime,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let base=std.path.join(std.sys.temp_dir(),"cue-panel-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
     std.sys.Fs.create_dir_mode(base,448) ?? return 2
     defer std.sys.Fs.remove_tree(base) ?? ()
@@ -88,7 +88,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     let recent=msg(cls(c"NSMenu"),c"new")
     let row=Cocoa.three(menu,sel(c"addItemWithTitle:action:keyEquivalent:"),ns("Recent captures"),0,ns(""))
     set(row,c"setSubmenu:",recent)
-    item(menu,target,"Updates…","updates")
+    item(menu,target,"Check for Updates…","updates")
     item(menu,target,"Quit Cueframe","quit")
     set(entry,c"setMenu:",menu)
     if check {
@@ -117,6 +117,7 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
     let bin=std.path.parent(std.sys.Process.self_path() ?? return 6) ?? return 6
     let cmd=std.sys.command(std.path.join(bin,"cueframe-viewer"))
     cmd.args=["--tray",channel.clone()]
+    if std.os.args().contains("--resume-access") {set(mailbox,c"addObject:",ns("settings-permissions"))}
     let worker=std.sys.spawn_io(cmd,std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Inherit,own_group:false,reset_sigpipe:true}) ?? return 7
     let card:u64=0
     let expires:u64=0
@@ -136,20 +137,32 @@ pub fn tray(app:u64,check:bool) -> u8 needs {Phone,Cocoa,Bridge,Tray,Services,ob
                 std.sys.Fs.remove(cards) ?? break
                 if (try std.json.decode<Vec<Recent>>(raw)) is .Ok(rows) {
                     card=stack(rows,target)
+                    if card!=0 {arrive(card,-240.0,14.0)}
                     expires=std.sys.Clock.now()+12000000000
                 }
             }
         }
         let progress=std.sys.Fs.read_text("$channel.progress") ?? ""
         set(msg(entry,c"button"),c"setTitle:",ns(if progress.is_empty() {"◉ Cue"} else {progress.clone()}))
+        if std.sys.Fs.exists("$channel.granted") ?? false {
+            let pane=std.sys.Fs.read_text("$channel.granted") ?? "tour"
+            std.sys.Fs.remove("$channel.granted") ?? continue
+            if !Cocoa.allowed() {std.sys.Fs.write_atomic("$channel.restart",pane) ?? continue}
+        }
         if std.sys.Fs.exists("$channel.restart") ?? false {
             let bundle=string(msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundlePath"))
+            let resume=(std.sys.Fs.read_text("$channel.restart") ?? "")=="permissions"
             std.sys.Fs.remove("$channel.restart") ?? continue
             if bundle.ends_with(".app") {
                 let reopen=std.sys.command("/usr/bin/open")
-                reopen.args=["-n",bundle]
+                reopen.args=["-n",bundle,"--args","tray"]
+                if resume {reopen.args.push("--resume-access")}
                 if (try std.sys.Process.run_status(reopen)) is .Ok(out) && out.status==(.Code {code:0}) {set(mailbox,c"addObject:",ns("quit"))}
             }
+        }
+        if std.sys.Fs.exists("$channel.updates") ?? false {
+            std.sys.Fs.remove("$channel.updates") ?? continue
+            set(mailbox,c"addObject:",ns("updates"))
         }
         if msg(mailbox,c"count")==0 || (std.sys.Fs.exists(channel) ?? true) {continue}
         let op=string(msg(mailbox,c"firstObject"))
@@ -237,11 +250,11 @@ priv fn stack(rows:Vec<Recent>,target:u64) -> u64 needs {Cocoa} {
         let _=Cocoa.bounds(path,sel(c"setFrame:"),objc.CgRect.new(106.0,y+36.0,244.0,24.0))
         set(view,c"addSubview:",path)
         let _=msg(path,c"release")
-        for n in 0..3 {
-            let btn=Cocoa.three(cls(c"NSButton"),sel(c"buttonWithTitle:target:action:"),ns(["Open","Copy","Dismiss"][n]),target,sel(c"onCommand:"))
+        for n in 0..4 {
+            let btn=Cocoa.three(cls(c"NSButton"),sel(c"buttonWithTitle:target:action:"),ns(["Open","Copy","Send…","Hide"][n]),target,sel(c"onCommand:"))
             let cell=msg(btn,c"cell")
-            set(cell,c"setRepresentedObject:",ns(["recent-$i","copy-$i","dismiss"][n]))
-            let _=Cocoa.bounds(btn,sel(c"setFrame:"),objc.CgRect.new(104.0+81.0*n.to_f64(),y+3.0,81.0,30.0))
+            set(cell,c"setRepresentedObject:",ns(["recent-$i","copy-$i","route-$i","dismiss"][n]))
+            let _=Cocoa.bounds(btn,sel(c"setFrame:"),objc.CgRect.new(101.0+64.0*n.to_f64(),y+3.0,65.0,30.0))
             set(view,c"addSubview:",btn)
         }
     }

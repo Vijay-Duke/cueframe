@@ -7,6 +7,7 @@ pub struct Route {
     tab:str=""
     project:str=""
     page:bool=false
+    labels:bool=false
     automatic:bool = false
     time:i64 = 0
 }
@@ -96,13 +97,16 @@ priv fn header(rx:[u8],req:http.WireRequest,name:str) -> str {
     std.text.from_utf8_slice(rx[start..start+span.len.to_u64()]) ?? ""
 }
 @derive(std.Json)
-priv struct Registration {tab:str="",session:str="",directory:str=""}
+priv struct Registration {label:str="",tab:str="",session:str="",directory:str=""}
 priv fn page(rx:[u8],req:http.WireRequest,r:Route,port:u16,client:std.os.Fd) -> bool needs {std.sys.Net,std.sys.Clock,std.sys.Env,std.sys.Fs} {
     let host = "127.0.0.1:$port"
     if header(rx,req,"host")!=host { return false }
     let path = http.target(rx,req.head)
     if req.head.method==.Get && path=="/sdk.js" {
         let script = "(()=>{if(window.top!==window||location.origin!=='${r.origin}'||window.__cueframe)return;window.__cueframe=true;const cfg=document.currentScript?.dataset||{},body=JSON.stringify({tab:crypto.randomUUID(),session:cfg.session||'',directory:cfg.directory||''});const ping=()=>fetch('http://$host/'+(document.hasFocus()&&document.visibilityState==='visible'?'focus':'blur'),{method:'POST',body,mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'}).catch(()=>{});ping();addEventListener('focus',ping);addEventListener('blur',ping);setInterval(()=>{if(document.hasFocus())ping()},750)})();"
+        if r.labels {
+            script=script.replace("ping();addEventListener",r#"if(cfg.context==='labels'){let last=0;const hit=e=>{if(!document.hasFocus()||!e.isTrusted)return;if(e.type==='pointermove'&&(!e.shiftKey||Date.now()-last<160))return;const el=e.target.closest('[data-cue-label],[aria-label],button,a');if(!el||el.closest('input,textarea,[contenteditable],[data-private]'))return;const label=(el.dataset.cueLabel||el.getAttribute('aria-label')||el.innerText||'').trim().slice(0,100);if(!label)return;last=Date.now();fetch('http://'+HOST+'/context',{method:'POST',body:JSON.stringify({...JSON.parse(body),label}),mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'}).catch(()=>{})};addEventListener('pointerdown',hit,true);addEventListener('pointermove',hit,true)}ping();addEventListener"#.replace("HOST","'$host'"))
+        }
         respond(client,"200 OK",script,true)
         return true
     }
@@ -115,7 +119,9 @@ priv fn page(rx:[u8],req:http.WireRequest,r:Route,port:u16,client:std.os.Fd) -> 
         if input.tab.is_empty() || input.tab.len()>64 {return false}
     }
     let active = std.path.join(routing_dir(),"active.json")
-    if path=="/focus" {
+    if path=="/context" {
+        if !page_hit(r,input) {return false}
+    } else if path=="/focus" {
         let state = r.clone()
         state.tab=input.tab.clone()
         if !input.session.is_empty() && !input.directory.is_empty() {return false}
@@ -132,7 +138,10 @@ priv fn page(rx:[u8],req:http.WireRequest,r:Route,port:u16,client:std.os.Fd) -> 
         if !save(active,std.json.encode(state)) { return false }
     } else if path=="/blur" {
         if json_file<Route>(active) is .Some(last) {
-            if last.origin==r.origin && last.tab==input.tab {std.sys.Fs.remove(active) ?? return false}
+            if last.origin==r.origin && last.tab==input.tab {
+                std.sys.Fs.remove(active) ?? return false
+                std.sys.Fs.remove(std.path.join(routing_dir(),"page-events.json")) ?? ()
+            }
         }
     } else { return false }
     respond(client,"200 OK","{}",false)
@@ -221,6 +230,7 @@ pub fn listen(args:Vec<str>) -> ResultData needs {http.Client,std.sys.Env,std.sy
     let port = number.to_u16()
     let r = Route { origin:flag(args,"--origin") ?? "",session:flag(args,"--session") ?? "",automatic:args.contains("--auto-send") }
     if dev {
+        r.labels=args.contains("--labels")
         r.page=args.contains("--from-page")
         if r.page && (r.automatic || !r.session.is_empty() || args.contains("--project")) {return bad("Page-provided destinations require manual review")}
         if flag(args,"--project") is .Some(folder) {r.project=fullpath(folder)}

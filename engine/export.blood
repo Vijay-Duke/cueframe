@@ -72,6 +72,11 @@ pub fn export_video(root:str,c:Capture,args:Vec<str>) -> ResultData needs {std.s
     let x = (b[0]*v.w.to_f64()).to_u64()
     let y = (b[1]*v.h.to_f64()).to_u64()
     let cmd:Vec<str> = ["-protocol_whitelist","file,pipe","-i",src.clone()]
+    if flag(args,"--progress-folder") is .Some(folder) {
+        let stats=std.path.join(fullpath(folder),"encoding")
+        if exists(stats) || exists("$stats.length") || !save("$stats.length","${v.length}") {return bad("Cannot initialize export progress")}
+        for item in ["-stats_period","0.25","-progress",stats] {cmd.push(item.clone())}
+    }
     let temp = scratch()
     if temp.is_empty() { return bad("Cannot stage export") }
     defer discard(temp)

@@ -1,0 +1,120 @@
+namespace cueframe
+
+// Explicit mappings also support reverse proxies. Never fetch a page or
+// follow an untrusted path outside its configured publishing directory.
+@derive(std.Json)
+priv struct Sources {
+    servers:Map<str,str> = Map.new()
+    apps:Map<str,str> = Map.new()
+    history:str=""
+}
+@derive(std.Json)
+priv struct WriteHint {root:str,weight:u64}
+priv fn longest(map:Map<str,str>,key:str) -> str {
+    let result=""
+    for prefix in map.keys_view() {
+        if prefix.len()>result.len() && key.starts_with(prefix) {result=prefix.clone()}
+    }
+    result
+}
+priv fn session_hint(value:str) -> str {
+    let id=value.trim()
+    if id.starts_with("ses_") && destination(Delivery {session:id.clone()}).error.is_empty() {id} else {""}
+}
+priv fn page_session(html:str) -> str {
+    for tag in html.replace("'","\"").split("<meta") {
+        let data=tag.split(">")[0]
+        if !data.contains("name=\"opencode-session\"") {continue}
+        let fields=data.split("content=\"")
+        if fields.len()==2 {return session_hint(fields[1].split("\"")[0])}
+    }
+    ""
+}
+priv fn owner_file(root:str,path:str) -> str needs {std.sys.Fs} {
+    let stat=std.sys.Fs.stat(path) ?? return ""
+    if stat.len<=1048576 && (path.ends_with(".html") || path.ends_with(".htm")) {
+        let id=page_session(std.sys.Fs.read_text(path) ?? "")
+        if !id.is_empty() {return id}
+    }
+    let dir=std.path.parent(path) ?? return ""
+    while dir.starts_with("$root/") {
+        let marker=std.path.join(dir,".opencode-session")
+        if file(marker) && fullpath(marker)==marker {
+            let meta=std.sys.Fs.stat(marker) ?? return ""
+            if meta.len>256 {return ""}
+            return session_hint(std.sys.Fs.read_text(marker) ?? "")
+        }
+        dir=std.path.parent(dir) ?? break
+    }
+    ""
+}
+priv fn history(db:str,file_path:str) -> Vec<WriteHint> needs {std.sys.Process,std.sys.Fs} {
+    if !db.starts_with("/") || !file(db) || !file("/usr/bin/sqlite3") {return []}
+    let modified=(std.sys.Fs.stat(file_path) ?? return []).modified.ns/1000000
+    let dir=std.path.parent(file_path) ?? return []
+    let needle=dir.replace("'","''")
+    // Only IDs and match strengths leave SQLite. Use the read-only interface.
+    let sql="WITH RECURSIVE edits(sid,score,depth) AS (
+        SELECT m.session_id,
+        CASE WHEN coalesce(part.value->>'$.time.ran',part.value->>'$.time.created') <= $modified
+          AND part.value->>'$.time.completed' >= $modified THEN 95 ELSE 60 END, 0
+        FROM session_message m, json_each(m.data,'$.content') part
+        WHERE m.type='assistant' AND m.time_created BETWEEN ${modified-1800000} AND $modified
+          AND part.value->>'$.type'='tool' AND instr(part.value->>'$.state.input','$needle')>0
+        UNION ALL SELECT parent_id,score,depth+1 FROM edits JOIN session_v2 s ON s.id=edits.sid
+          WHERE parent_id IS NOT NULL AND depth<8)
+        SELECT sid AS root,max(score) AS weight FROM edits JOIN session_v2 s ON s.id=edits.sid
+          WHERE parent_id IS NULL GROUP BY sid LIMIT 100"
+    let cmd=std.sys.command("/usr/bin/sqlite3")
+    cmd.args=["-readonly","-json",db.clone(),sql.clone()]
+    cmd.timeout_ns=3000000000
+    let out=std.sys.Process.run(cmd) ?? return []
+    std.json.decode<Vec<WriteHint>>(out.stdout) ?? []
+}
+priv fn publishing(mut hints:FocusHints,url:str) needs {std.sys.Fs,std.sys.Env,std.sys.Process} {
+    let cfg=json_file<Sources>(std.path.join(routing_dir(),"sources.json")) ?? Sources {}
+    let app=longest(cfg.apps,hints.bundle)
+    if !app.is_empty() {hints.checkout=cfg.apps.get_cloned(app) ?? ""}
+    let key=url.split("?")[0].split("#")[0].clone()
+    let prefix=longest(cfg.servers,key)
+    let base=if prefix.is_empty() {hints.project.clone()} else {cfg.servers.get_cloned(prefix) ?? ""}
+    let origin=if prefix.is_empty() {"${loopback_url(key)}/"} else {prefix.clone()}
+    if !origin.ends_with("/") || !key.starts_with(origin) || !base.starts_with("/") || !directory(base) {return}
+    let root=fullpath(base)
+    if root.len()<2 || root==home() {return}
+    let path=root.clone()
+    let suffix=key[origin.len()..key.len()].clone()
+    if suffix.is_empty() || suffix.ends_with("/") {suffix.push("index.html")}
+    for part in suffix.split("/") {
+        if part.is_empty() || part.starts_with(".") || part.contains("\\") || part.contains("%") {return}
+        path=std.path.join(path,part)
+        if fullpath(path)!=path {return}
+    }
+    if !file(path) {return}
+    hints.publisher=owner_file(root,path)
+    if hints.publisher.is_empty() && !cfg.history.is_empty() {
+        hints.writes=history(cfg.history,path)
+    }
+    if !hints.publisher.is_empty() || !hints.writes.is_empty() {hints.project=""}
+}
+priv fn root_publisher(rows:Vec<Session>,publisher:str) -> str {
+    let id=publisher.clone()
+    for _depth in 0..9 {
+        if id.is_empty() {break}
+        let parent=""
+        for row in rows {
+            if row.id!=id {continue}
+            if row.parentID is .Some(p) {parent=p.clone()} else {return row.id.clone()}
+            break
+        }
+        id=parent
+    }
+    ""
+}
+test "publisher metadata and subagent edges are constrained to active roots" {
+    assert page_session("<meta content='ses_petal' name='opencode-session'>")=="ses_petal"
+    assert page_session("<meta content='ses_bad/part' name='opencode-session'>").is_empty()
+    let rows:Vec<Session> = [Session {id:"ses_a",parentID:.Some("ses_b")},Session {id:"ses_b"}]
+    assert root_publisher(rows,"ses_a")=="ses_b"
+    assert root_publisher(rows,"ses_missing").is_empty()
+}

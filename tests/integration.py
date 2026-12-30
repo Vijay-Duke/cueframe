@@ -1,5 +1,6 @@
 """Local fixtures only. Never post to a session or open the user's recordings."""
 import base64
+import hashlib
 import http.client
 import socket
 import secrets
@@ -165,7 +166,7 @@ class Integration(unittest.TestCase):
             sock.bind(("127.0.0.1",0))
             port = sock.getsockname()[1]
         origin = "http://localhost:3000"
-        args = ["dev","--port",str(port),"--session","ses_fixture","--origin"]
+        args = ["dev","--labels","--port",str(port),"--session","ses_fixture","--origin"]
         with patch.dict(os.environ,CUEFRAME_ROUTING_DIR=str(self.d/"registrations")):
             cue(*args,"https://example.com:3000",ok=False)
             proc = subprocess.Popen([APP,*args,origin],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -188,6 +189,9 @@ class Integration(unittest.TestCase):
                     self.fail("Dev page service did not start")
                 self.assertEqual(status,200)
                 self.assertIn(b"document.hasFocus()",script)
+                self.assertIn(b"pointerdown",script)
+                if shutil.which("node"):
+                    subprocess.run(["node","--check"],input=script,check=True)
                 self.assertNotIn(b"ses_fixture",script)
                 self.assertEqual(request("POST","/focus","https://evil.example")[0],400)
                 cue("route","--registered",ok=False)
@@ -202,7 +206,25 @@ class Integration(unittest.TestCase):
                 self.assertEqual(register("b","ses_fixture"),200)
                 self.assertEqual(register("a","ses_fixture","/blur"),200)
                 self.assertEqual(json.loads(cue("route"))["tab"],"b")
+                def label(tab,value):
+                    return request("POST","/context",body=json.dumps({"tab":tab,"label":value}))[0]
+                self.assertEqual(label("a","Wrong tab"),400)
+                self.assertEqual(label("b","unsafe\nheading"),400)
+                self.assertEqual(label("b","Send invite"),200)
+                folder=self.d/"context.scrawl"
+                folder.mkdir()
+                shutil.copy(self.movie,folder/"recording.mp4")
+                log={"durationMs":9000,"video":"recording.mp4","events":[
+                    {"t":100,"kind":"click"},{"t":8970,"kind":"click"},
+                    {"t":8980,"kind":"click","label":"Native wins"}],
+                    "strokes":[{"t0":8900,"t1":8980,"pts":[4000,4000,0],"pin":1}]}
+                (folder/"unfinished.json").write_text(json.dumps(log))
+                cue("recover",folder,"record","--labels")
+                doc=manifest(folder)
+                self.assertEqual([e.get("label","") for e in doc["events"]],["","Send invite","Native wins"])
+                self.assertEqual(doc["strokes"][0]["on"],"Send invite")
                 self.assertEqual(register("b","ses_fixture","/blur"),200)
+                self.assertFalse((self.d/"registrations/page-events.json").exists())
                 cue("route",ok=False)
                 self.assertEqual(request("POST","/focus")[0],200)
                 self.assertEqual(request("POST","/blur")[0],200)
@@ -258,6 +280,54 @@ class Integration(unittest.TestCase):
                         self.assertEqual(json.loads(other)["action"],"keep")
                     finally:
                         os.chdir(old)
+            finally:
+                api.shutdown()
+
+    def test_publisher(self):
+        import sqlite3
+        fixtures=self.d/"publisher"
+        folder=fixtures/"pages"/"a's"
+        folder.mkdir(parents=True)
+        prefix="https://studio.example.test/reports/"
+        db=fixtures/"history.db"
+        cfg={"servers":{"https://studio.example.test/":str(self.d),prefix:str(folder.parent)},"history":str(db)}
+        (fixtures/"sources.json").write_text(json.dumps(cfg))
+        page=folder/"index.html"
+        url=prefix+"a's/index.html"
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'[{"id":"ses_first"},{"id":"ses_child","parentID":"ses_owner"},{"id":"ses_owner"}]')
+            def log_message(self,*args): pass
+        with HTTPServer(("127.0.0.1",0),Api) as api, patch.dict(os.environ,CUEFRAME_OPENCODE_PORT=str(api.server_port),OPENCODE_PASSWORD="",CUEFRAME_ROUTING_DIR=str(fixtures)):
+            threading.Thread(target=api.serve_forever,daemon=True).start()
+            def lookup(path=url):
+                raw=cue("route","--explain",self.root,"--url",path+"?secret=FILTERME")
+                self.assertNotIn("FILTERME",raw)
+                return json.loads(raw)
+            try:
+                marker=folder/".opencode-session"
+                marker.write_text("ses_first")
+                page.write_text('<meta name="opencode-session" content="ses_child">')
+                self.assertEqual(lookup()["session"],"ses_owner")
+                page.write_text("Plain page")
+                self.assertEqual(lookup()["session"],"ses_first")
+                self.assertEqual(lookup(prefix+"../a's/index.html")["action"],"keep")
+                (folder/"alias.html").symlink_to(page)
+                self.assertEqual(lookup(prefix+"a's/alias.html")["action"],"keep")
+                marker.unlink()
+                if Path("/usr/bin/sqlite3").exists():
+                    t=page.stat().st_mtime_ns//1000000
+                    record={"content":[{"type":"tool","state":{"input":str(page.resolve())},"time":{"ran":t-200,"completed":t+100}}]}
+                    with sqlite3.connect(db) as conn:
+                        conn.executescript("CREATE TABLE session_message(session_id TEXT,type TEXT,time_created INTEGER,data TEXT); CREATE TABLE session_v2(id TEXT,parent_id TEXT); INSERT INTO session_v2 VALUES('ses_child','ses_owner'),('ses_owner',NULL);")
+                        conn.execute("insert into session_message values(?,?,?,?)",("ses_child","assistant",t-220,json.dumps(record)))
+                    digest=hashlib.sha256(db.read_bytes()).hexdigest()
+                    found=lookup()
+                    self.assertEqual(found["session"],"ses_owner",found)
+                    self.assertEqual(found["ladder"][0]["reasons"],["publisher history +95"])
+                    self.assertEqual(digest,hashlib.sha256(db.read_bytes()).hexdigest())
             finally:
                 api.shutdown()
 
@@ -352,7 +422,8 @@ class Integration(unittest.TestCase):
 
     @unittest.skipUnless(os.name=="posix" and os.uname().sysname=="Darwin","Apple service")
     def test_tray(self):
-        run(APP.parent/"cueframe-apple","tray-check")
+        for check in ("tray-check","card-check","guide-check"):
+            run(APP.parent/"cueframe-apple",check)
 
 
     def test_delivery(self):
@@ -625,7 +696,12 @@ class Integration(unittest.TestCase):
     def test_export(self):
         for codec,options in [("h264",["--zoom"]),("hevc",["--hevc","--crop","0.1,0.1,0.8,0.8","--no-ink","--no-clicks"])]:
             movie = self.d/(codec+".mp4")
-            cue("export",self.root,"--size","640","--fps",12,"--out",movie,*options)
+            stats=self.d/codec
+            stats.mkdir()
+            cue("export",self.root,"--size","640","--fps",12,"--out",movie,"--progress-folder",stats,*options)
+            self.assertEqual(int((stats/"encoding.length").read_text()),9000)
+            self.assertIn("progress=end",(stats/"encoding").read_text())
+            self.assertIn("Cannot initialize",cue("export",self.root,"--out",self.d/"other.mp4","--progress-folder",stats,ok=False))
             stream = json.loads(run("ffprobe","-loglevel","error","-show_streams","-of","json",movie))["streams"][0]
             self.assertEqual(stream["codec_name"],codec)
             self.assertEqual(stream["width"],640)

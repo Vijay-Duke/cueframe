@@ -1,0 +1,90 @@
+namespace apple
+
+priv fn ease(t:f64) -> f64 {
+    let p=1.0-std.num.clamp(t,0.0,1.0)
+    1.0-p*p*p
+}
+priv fn reduced() -> bool needs {Cocoa} {
+    msg(msg(cls(c"NSWorkspace"),c"sharedWorkspace"),c"accessibilityDisplayShouldReduceMotion")&1==1
+}
+pub fn arrive(panel:u64,dx:f64,dy:f64) needs {Cocoa} {
+    if reduced() {return}
+    let r=Cocoa.frame(panel,sel(c"frame"))
+    for i in 0..15 {
+        let u=ease(i.to_f64()/14.0)
+        let frame=objc.CgRect.new(r.origin.x+dx*(1.0-u),r.origin.y+dy*(1.0-u),r.size.width,r.size.height)
+        Cocoa.position(panel,sel(c"setFrame:display:"),frame,true)
+        let _=Cocoa.real(panel,sel(c"setAlphaValue:"),0.15+0.85*u)
+        if i!=14 {pause(13.0)}
+    }
+}
+priv fn label(view:u64,title:str,frame:objc.CgRect,font:f64,ink:u64) -> u64 needs {Cocoa} {
+    let node=arg(cls(c"NSTextField"),c"labelWithString:",ns(title))
+    set(node,c"setTextColor:",ink)
+    set(node,c"setFont:",Cocoa.real(cls(c"NSFont"),sel(c"boldSystemFontOfSize:"),font))
+    let _=Cocoa.bounds(node,sel(c"setFrame:"),frame)
+    set(view,c"addSubview:",node)
+    node
+}
+priv fn block(view:u64,rect:objc.CgRect,color:u64,radius:f64) -> u64 needs {Cocoa} {
+    let node=Cocoa.bounds(msg(cls(c"NSView"),c"alloc"),sel(c"initWithFrame:"),rect)
+    set(node,c"setWantsLayer:",1)
+    let layer=msg(node,c"layer")
+    set(layer,c"setBackgroundColor:",msg(color,c"CGColor"))
+    let _=Cocoa.real(layer,sel(c"setCornerRadius:"),radius)
+    set(view,c"addSubview:",node)
+    let _=msg(node,c"release")
+    node
+}
+priv fn step_at(t:u64) -> u64 {
+    if t<2100 {0} else if t<4000 {1} else if t<6600 {2} else if t<8700 {3} else {4}
+}
+// A simulated take. This demonstration never asks for recording access.
+pub fn shortcut_demo(keys:str,check:bool) -> u8 needs {Cocoa,std.sys.Clock} {
+    let screen=flip(Cocoa.frame(msg(cls(c"NSScreen"),c"mainScreen"),sel(c"visibleFrame")))
+    let panel=floating(objc.CgRect.new(screen.origin.x+(screen.size.width-554.0)/2.0,screen.origin.y+(screen.size.height-330.0)/2.0,554.0,330.0),true)
+    if panel==0 {return 1}
+    defer {set(panel,c"orderOut:",0);let _=msg(panel,c"release")}
+    let view=msg(panel,c"contentView")
+    let white=msg(cls(c"NSColor"),c"whiteColor")
+    let accent=msg(cls(c"NSColor"),c"systemMintColor")
+    let bg=msg(cls(c"NSColor"),c"blackColor")
+    let red=msg(cls(c"NSColor"),c"systemRedColor")
+    let _=block(view,objc.CgRect.new(0.0,0.0,554.0,330.0),bg,22.0)
+    let _=label(view,"CUEFRAME     /     PRACTICE",objc.CgRect.new(28.0,275.0,305.0,24.0),13.0,accent)
+    let _=label(view,"Esc to close",objc.CgRect.new(430.0,275.0,110.0,24.0),13.0,white)
+    let title=label(view,"",objc.CgRect.new(28.0,224.0,510.0,40.0),26.0,white)
+    let box=block(view,objc.CgRect.new(28.0,60.0,498.0,150.0),msg(cls(c"NSColor"),c"darkGrayColor"),12.0)
+    let _=label(box,"Invite a teammate",objc.CgRect.new(20.0,86.0,300.0,30.0),19.0,white)
+    let _=label(box,"alex@example.test",objc.CgRect.new(20.0,42.0,230.0,23.0),15.0,white)
+    let _=block(box,objc.CgRect.new(340.0,35.0,132.0,42.0),accent,9.0)
+    let _=label(box,"Send invite",objc.CgRect.new(363.0,42.0,111.0,24.0),15.0,bg)
+    let pin=block(box,objc.CgRect.new(452.0,64.0,29.0,29.0),red,14.5)
+    let _=label(pin,"1",objc.CgRect.new(9.0,3.0,20.0,22.0),15.0,white)
+    let progress=block(view,objc.CgRect.new(28.0,30.0,1.0,4.0),accent,2.0)
+    let layer=msg(box,c"layer")
+    set(layer,c"setBorderColor:",msg(red,c"CGColor"))
+    let captions=["Press $keys to start","Release the keys to begin","Shift-click to pin the issue","Press $keys again to finish","Review the moment before sharing"]
+    let start=std.sys.Clock.now()
+    let previous:u64=9
+    let quiet=reduced()
+    loop {
+        let t=(std.sys.Clock.now()-start)/1000000
+        if t>=11000 || (!check && Cocoa.key(0,53)) {break}
+        let step=step_at(t)
+        if previous!=step {
+            set(title,c"setStringValue:",ns(captions[step]))
+            let _=Cocoa.real(layer,sel(c"setBorderWidth:"),if step>0 && step<4 {3.0} else {0.0})
+            set(pin,c"setHidden:",if step<2 {1} else {0})
+            previous=step
+        }
+        if !quiet {let _=Cocoa.bounds(progress,sel(c"setFrame:"),objc.CgRect.new(28.0,30.0,498.0*t.to_f64()/11000.0,4.0))}
+        if check {break}
+        pause(32.0)
+    }
+    0
+}
+test "guide timing and reduce motion endpoints" {
+    assert ease(-0.1)==0.0 && ease(1.0)==1.0 && ease(0.5)>0.5
+    assert step_at(0)==0 && step_at(2200)==1 && step_at(4300)==2 && step_at(8000)==3 && step_at(10999)==4
+}

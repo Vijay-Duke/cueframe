@@ -38,6 +38,7 @@ priv fn rank_hints(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i6
         }
     }
     let result=Ranking {}
+    let publisher=root_publisher(rows,hints.publisher)
     let terminal=flag(args,"--terminal") ?? hints.terminal.clone()
     let texts=[doc.target.app.clone(),flag(args,"--title") ?? hints.title.clone(),doc.transcript.text.clone(),flag(args,"--url") ?? hints.document.clone()]
     let values:[u64;4]=[50,40,25,40]
@@ -54,6 +55,11 @@ priv fn rank_hints(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i6
         if page.session==row.id {award(mut entry,"active page",100)}
         else if !folder.is_empty() && folder==page.project {award(mut entry,"project",95)}
         else if !folder.is_empty() && folder==hints.project {award(mut entry,"local server",85)}
+        if publisher==row.id {award(mut entry,"publisher",100)}
+        for hit in hints.writes {
+            if hit.root==row.id {award(mut entry,"publisher history",std.num.min(95,hit.weight));break}
+        }
+        if folder.len()>1 && (hints.checkout==folder || hints.checkout.starts_with("$folder/")) {award(mut entry,"checkout",70)}
         if !terminal.is_empty() && !folder.is_empty() && (terminal==folder || terminal.starts_with("$folder/")) {award(mut entry,"terminal",70)}
         if flag(args,"--viewed")==.Some(row.id.clone()) {award(mut entry,"viewed",70)}
         for i in 0..4 {
@@ -62,7 +68,7 @@ priv fn rank_hints(rows:Vec<Session>,doc:Capture,page:Route,args:Vec<str>,now:i6
         if entry.clues==0 {continue}
         if row.time.updated>0 && row.time.updated<=now {
             let age=now-row.time.updated
-            entry.activity=if age<300000 {20} else if age<1800000 {12} else if age<7200000 {5} else {0}
+            entry.activity=if age<600000 {20} else if age<3600000 {12} else if age<86400000 {5} else {0}
         }
         result.ladder.push(entry)
     }

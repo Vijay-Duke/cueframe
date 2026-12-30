@@ -46,6 +46,17 @@ assert len(doc['flags'])==1,doc
 PY
     echo "Portal capture with interactive drawing, pin, and flag passed"
 fi
+touch hold
+timeout 6 "$rec" "$tmp/cancel" 2 "$tmp/abort" "" display &
+pid=$!
+for _ in {1..70}; do [ -f waiting ] && break; sleep .05; done
+test -f waiting
+touch abort
+status=0
+wait "$pid" || status=$?
+test "$status" = 11
+test ! -f cancel/recording.mp4
+rm hold
 touch deny
 status=0
 timeout 10 "$rec" "$tmp/cancel" 2 "" "" display || status=$?

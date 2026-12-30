@@ -1,0 +1,62 @@
+namespace cueframe
+
+@derive(std.Json)
+priv struct PageHit {ms:i64,label:str}
+@derive(std.Json)
+priv struct PageHits {origin:str,tab:str,items:Vec<PageHit> = []}
+
+priv fn page_hit(route:Route,registration:Registration) -> bool needs {std.sys.Clock,std.sys.Fs,std.sys.Env} {
+    let dir=routing_dir()
+    let row=json_file<Route>(std.path.join(dir,"active.json")) ?? return false
+    let now=stamp()
+    if !route.labels || row.origin!=route.origin || !row.labels || row.tab!=registration.tab || row.tab.is_empty() ||
+        row.time>now || row.time<now-2000 {return false}
+    let name=registration.label.trim()
+    if name.is_empty() || name.len()>140 {return false}
+    for c in name.chars() {if c<32 || c==127 {return false}}
+    let dest=std.path.join(dir,"page-events.json")
+    let hits=PageHits {origin:row.origin.clone(),tab:row.tab.clone()}
+    if json_file<PageHits>(dest) is .Some(prev) {
+        if prev.origin==row.origin && prev.tab==row.tab && prev.items.len()<=256 {
+            let skip=if prev.items.len()==256 {1u64} else {0u64}
+            for i in skip..prev.items.len() {
+                if prev.items[i].ms>now-7200000 {hits.items.push(prev.items[i].clone())}
+            }
+        }
+    }
+    hits.items.push(PageHit {ms:now,label:name})
+    save(dest,std.json.encode(hits))
+}
+priv fn nearest_hit(hits:Vec<PageHit>,at:i64) -> str {
+    let best:i64=401
+    let name=""
+    for h in hits {
+        if h.ms<at-400 || h.ms>at+400 {continue}
+        let distance=(h.ms-at).abs()
+        if distance<best {best=distance;name=h.label.clone()}
+    }
+    name
+}
+pub fn page_context(mut doc:Capture,end:i64) needs {std.sys.Env,std.sys.Fs} {
+    let row=json_file<Route>(std.path.join(routing_dir(),"active.json")) ?? return
+    if !row.labels || row.time<end-2000 || row.time>end+2000 || doc.durationMs>7200000 {return}
+    let hits=json_file<PageHits>(std.path.join(routing_dir(),"page-events.json")) ?? return
+    if hits.origin!=row.origin || hits.tab!=row.tab || hits.items.len()>256 {return}
+    let start=end-doc.durationMs.to_i64()
+    for i in 0..doc.events.len() {
+        if doc.events[i].t<=doc.durationMs && doc.events[i].label.is_empty() {
+            doc.events[i].label=nearest_hit(hits.items,start+doc.events[i].t.to_i64())
+        }
+    }
+    for i in 0..doc.strokes.len() {
+        if doc.strokes[i].t0<=doc.durationMs && doc.strokes[i].on.is_empty() {
+            doc.strokes[i].on=nearest_hit(hits.items,start+doc.strokes[i].t0.to_i64())
+        }
+    }
+}
+test "page labels must fall within the same interaction" {
+    let rows:Vec<PageHit> = [PageHit {ms:500,label:"Invite"},PageHit {ms:900,label:"Cancel"}]
+    assert nearest_hit(rows,510)=="Invite"
+    assert nearest_hit(rows,800)=="Cancel"
+    assert nearest_hit(rows,1301)==""
+}

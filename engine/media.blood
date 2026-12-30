@@ -200,7 +200,13 @@ pub fn create_bundle(root:str,args:Vec<str>) -> ResultData needs {http.Client,st
         doc.target.mode = "window"
         doc.target.app = "Imported video"
     } else if recover {
-        if file(temp) { doc = json_file<Capture>(temp) ?? return bad("Invalid checkpoint") }
+        if file(temp) {
+            doc = json_file<Capture>(temp) ?? return bad("Invalid checkpoint")
+            if args.contains("--labels") && args.contains("record") {
+                let meta=std.sys.Fs.stat(temp) ?? return bad("Checkpoint not accessible")
+                page_context(mut doc,meta.modified.ns/1000000)
+            }
+        }
         if !file(std.path.join(dst,doc.video)) && file(std.path.join(dst,"recording.mov")) { doc.video = "recording.mov" }
         src = movie(dst,doc) ?? return bad("Unsafe video path or no recording")
     } else {

@@ -116,8 +116,16 @@ pub fn access_card(op:str,check:bool) -> u8 needs {Cocoa,Services,std.sys.Stdio}
     let workspace=msg(cls(c"NSWorkspace"),c"sharedWorkspace")
     set(workspace,c"openURL:",arg(cls(c"NSURL"),c"URLWithString:",ns(url)))
     set(panel,c"setLevel:",3)
+    let _=msg(alert,c"layout")
+    let _=msg(panel,c"center")
+    let _=msg(panel,c"orderFrontRegardless")
+    arrive(panel,180.0,65.0)
     if msg(alert,c"runModal")!=1000 {return 0}
     let allowed=if recording {Cocoa.allowed()} else {Services.trusted()}
+    if allowed && app && recording {
+        std.sys.Stdio.write_out("screen-ready") ?? return 1
+        return 0
+    }
     if !allowed && app && recording {
         let again=msg(cls(c"NSAlert"),c"new")
         set(again,c"setMessageText:",ns("Still waiting for screen recording access"))

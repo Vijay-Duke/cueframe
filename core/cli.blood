@@ -3,7 +3,7 @@ namespace cueframe
 // Standalone Blood tools let an agent work without AppKit, a GUI session,
 // microphone access, a native recorder or even the original movie.
 priv fn usage() -> str {
-    r#"Cueframe 0.3.1   |   Screen feedback in Blood
+    r#"Cueframe 0.4.0   |   Screen feedback in Blood
 
   app [BUNDLE]                       Open the studio
   demo [--out DIR]                   Create an example capture
@@ -28,7 +28,7 @@ priv fn usage() -> str {
   clean --days 0|7|30 [--dry-run]    Preview or apply retention
   send BUNDLE --clipboard | --session ID | --project DIR [--ssh HOST] [--retry] [--dry-run]
   send BUNDLE --ssh HOST --copy-remote | --paste-remote
-  route [--project DIR] | retry | dev --origin ORIGIN --session ID | --project DIR | --from-page
+  route [--project DIR] | retry | dev --origin ORIGIN [--labels] --session ID | --project DIR | --from-page
   route --explain BUNDLE [--title TEXT] [--terminal DIR] [--viewed ID] [--url URL] [--save]
   usb --device UDID --app BUNDLE_ID [--watch]   Collect iOS outbox files
   link --scheme NAME --url URL [--discover] [--qr FILE] | serve [--port PORT] [--session ID]

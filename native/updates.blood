@@ -1,7 +1,6 @@
 namespace apple
 
-// Updates are available only to users who installed our cask. The app never
-// asks for elevated privileges and Homebrew owns verification and replacement.
+// Respect Homebrew ownership. Direct installations use the signed ZIP feed.
 priv fn installed() -> bool needs {Cocoa,std.sys.Fs} {
     let path=string(msg(msg(cls(c"NSBundle"),c"mainBundle"),c"bundlePath"))
     path=="/Applications/Cueframe.app" &&
@@ -12,17 +11,20 @@ priv fn defaults() -> u64 needs {Cocoa} {msg(cls(c"NSUserDefaults"),c"standardUs
 priv fn enabled() -> bool needs {Cocoa} {
     arg(defaults(),c"boolForKey:",ns("CueframeUpdateOnQuit"))&1==1
 }
-pub fn update_settings() needs {Cocoa,std.sys.Fs} {
+pub fn update_settings() needs {Cocoa,std.sys.Fs,std.sys.Clock,std.sys.Env,std.sys.Process} {
     let alert=msg(cls(c"NSAlert"),c"new")
     let automatic=enabled()
-    let available=installed()
+    let brew=installed()
+    let available=brew || direct_install()
     set(alert,c"setMessageText:",ns(if automatic {"Automatic updates are on"} else {"Automatic updates are off"}))
-    let help=if available {
+    let help=if brew {
         "When you quit, Cueframe can ask Homebrew to upgrade the Cueframe cask. This runs at most once a day. Open the app again after the upgrade finishes."
+    } else if available {
+        "Cueframe can check for signed updates when you quit, at most once a day. The next launch uses the new version."
     } else {
-        "Automatic updates require the Cueframe Homebrew cask in /Applications. You can download a new build from the release page."
+        "Install Cueframe in Applications or ~/Applications to enable upgrades on quit."
     }
-    set(alert,c"setInformativeText:",ns(help))
+    set(alert,c"setInformativeText:",ns("${check_version()}\n\n$help"))
     set(alert,c"addButtonWithTitle:",ns("Close"))
     set(alert,c"addButtonWithTitle:",ns("View releases"))
     if automatic || available {
@@ -42,11 +44,23 @@ pub fn update_settings() needs {Cocoa,std.sys.Fs} {
 priv fn due(now:u64,last:u64) -> bool {
     last==0 || (now>last && now-last>=86400)
 }
-pub fn update_on_exit() needs {Cocoa,std.sys.Fs,std.sys.Process,std.sys.Clock} {
-    if !enabled() || !installed() {return}
+pub fn update_on_exit() needs {Cocoa,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env,Swap} {
+    if !enabled() || (!installed() && !direct_install()) {return}
     let key=ns("CueframeLastUpgrade")
     let now=(std.sys.Clock.wall().ns/1000000000).to_u64()
     if !due(now,arg(defaults(),c"integerForKey:",key)) {return}
+    if !installed() {
+        let status=upgrade("")
+        let _=Cocoa.pair(defaults(),sel(c"setInteger:forKey:"),now,key)
+        let _=msg(defaults(),c"synchronize")
+        if status!=0 {
+            let alert=msg(cls(c"NSAlert"),c"new")
+            set(alert,c"setMessageText:",ns("Cueframe kept your current version"))
+            set(alert,c"setInformativeText:",ns("Could not install a verified update (step $status). Check the network and your Applications folder permissions."))
+            let _=msg(alert,c"runModal")
+        }
+        return
+    }
     let cmd=std.sys.command("/opt/homebrew/bin/brew")
     cmd.args=["upgrade","--cask","vijay-duke/cueframe/cueframe"]
     cmd.timeout_ns=600000000000
