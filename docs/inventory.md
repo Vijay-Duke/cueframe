@@ -6,7 +6,7 @@ The first three columns describe Scrawl. The fourth column describes Cueframe on
 
 ## Start a capture
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Record the screen | stable@0.3.4 | Press the shortcut and Scrawl records the display under the pointer once the keys come up, with a red edge glow as the cue. | Global shortcut and red outline on the display under the pointer | [01](../native/capture.blood) · Live window test. Check pointer display and shortcut release on two monitors
 scrawl:// links | stable@0.3.15 | Other apps start captures and open Scrawl's windows with scrawl:// links, so a launcher can give each its own hotkey. | Both URL schemes, all seven launcher actions, case folding, trailing slash and six settings panes. Confirmation required. Extra parameters rejected for capture actions | [02](../native/tray.blood) · Allowlist tests. Confirm scheme ownership in Launch Services
@@ -19,7 +19,7 @@ Screenshots | branch:proto/screenshots | ⌥⇧4 takes a still of an area, windo
 
 ## While recording
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Draw with ⇧ | stable@0.3.4 | Hold ⇧ and move to draw red ink over any app; it fades after release and is redrawn on the keyframes. | Shift draws with a live overlay, a release fade and permanent frame marks | [09](../native/monitor.blood) · X11 input test and image overlay test. Mac gesture pending
 Pins | stable@0.3.4 | ⇧-click drops a numbered pin: a brief pulse on screen, a mark on the keyframe. | Shift-click pulses a numbered badge and saves the pin | [10](../native/overlay.blood) · Pin priority test and X11 pin event. Check pulse on Mac
@@ -34,7 +34,7 @@ SwiftUI capsule | branch:feat/swiftui-pill | A SwiftUI capsule drawn by the help
 
 ## Finishing
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Finish | stable@0.3.4 | Press the shortcut again or Finish; a press within 0.4 s of the start is ignored. | Shortcut, Finish and duration limit. 400 ms shortcut guard | [19](../native/monitor.blood) · Live duration test and X11 F8 test. Check 400 ms guard
 Copied, with a Paste chip | stable@0.3.4 | The summary text goes to the clipboard and the capsule shows Copied with a Paste chip; drag the chip onto a window to paste there. | Optional automatic copy with drag to an accessible text field | [20](../native/services.blood) · Drop on an editable and a read-only field with Accessibility enabled
@@ -48,7 +48,7 @@ Run a command per capture | review:#43 | Runs your own command once each bundle 
 
 ## What the agent gets
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 The bundle | stable@0.3.4 | A .scrawl folder with contact-sheet.png, frames/, summary.md, scrawl.json, the recording and audio.wav. | Compatible folder format. Silent recordings have no WAV and screenshots have no movie | [28](../engine/media.blood) · test_demo and test_interoperability
 Contact sheet and frames | stable@0.3.4 | Keyframes in time order, each with a number chip, the ink and click ripples drawn on, and no captions. | Ordered, numbered images with marks and click rings | [29](../engine/paint.blood) · Crop coordinates, test_covers and test_interoperability
@@ -65,7 +65,7 @@ Your own model | stable@0.3.13 | Runs your own program on the audio and reads a 
 
 ## Delivery and routing
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Dev-site captures to their session | stable@0.3.4 | A capture that ends on a localhost dev site goes to that project's newest OpenCode session, and is still copied. | Exact local origin and newest active project root rechecked at completion. Automation requires opt-in on both sides. Opt-in Accessibility document detection and local server directory suggestions on Mac | [40](../engine/routing.blood) · test_loopback_hint uses a real local port. tests/delivery.py exercises approval, cancellation and sending to a mock session
 /sdk.js page registration | stable@0.3.4 | A dev page that loads Scrawl's /sdk.js names its session or project folder. | SDK data-session and data-directory, focus heartbeat, per-tab blur protection and expiry. Page-supplied recipients require manual review | [41](../engine/receiver.blood) · test_dev_pages covers stale tabs, origin and session mismatch
@@ -77,7 +77,7 @@ Safer delivery defaults | review:#27 | Ingest listens on loopback only, automati
 
 ## iPhone
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Cabled iPhone | stable@0.3.4 | Pick iPhone with a phone plugged in: a mirror opens, the phone's own video records with your narration, and ink works over the mirror. | Direct AVFoundation movie output with a separate mirror, Mac microphone and ink. Preview fallback via --mirror-preview. Physical device unverified | [47](../native/phone.blood) · Mock delegate completion. Physical cable and narration pending
 ScrawlKit | stable@0.3.4 | A Swift package for your iOS app: a three-finger long press records the app with narration, touches, strokes and events. | CueframeKit Blood XCFramework, ReplayKit long press, narration, optional passive UIKit touch observer, strokes and host events | [48](../ios/touches.blood) · Simulator UIView, observer, gesture and timeline. Physical ReplayKit pending
@@ -90,7 +90,7 @@ Headless ingest | stable@0.3.4 | scrawl serve takes ScrawlKit uploads on an alwa
 
 ## Settings
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Settings window | stable@0.3.4 | General, Recording, Storage, Permissions, Agents & API (Agents on Windows) and About, from the menu's Settings…. | General, Record, Storage, Access, Agents and About in the studio | [55](../viewer/main.blood) · Headless snapshot and all six menu commands. Check focus order and scrolling
 Custom shortcuts | stable@0.3.4 | Record new keys for Record and Paste; Scrawl turns down combinations the system or another app uses, and Paste can be turned off. | Custom letter keys, optional Control, paste toggle and rollback of failed shortcut changes on Mac and Windows | [56](../viewer/session.blood) · Linux defaults tested. Check shortcut collision rollback on Mac and Windows
@@ -99,7 +99,7 @@ Microphone | stable@0.3.4 | Pick an input with a live level meter; a missing dev
 
 ## Storage and retention
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Keep recordings | stable@0.3.4 | Video and audio go to the Trash after 7 days and whole bundles after 30; Settings › Storage picks 7, 30 days or Forever. | Keep forever by default, or media and bundle schedules of 7/30 and 30/90 days | [59](../engine/storage.blood) · Retention policy tests and test_pin
 Hourly cleanup | stable@0.3.14 | Cleanup passes run hourly instead of daily and take zoom/ sheets with the media. | Hourly media cleanup including zoom sheets. Skips already cleared captures | [60](../engine/storage.blood) · test_retention_cycles exercises dry-run, pin, repeat, zoom and whole-bundle removal
@@ -109,7 +109,7 @@ Choose the captures folder | stable@0.3.14 | Settings › Storage picks where ne
 
 ## CLI and agent skill
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Command-line tool | stable@0.3.4 | Settings › Agents & API (Agents on Windows) links scrawl onto PATH and it always runs the app's current copy; Homebrew links it too. | Settings can install a command link to ~/.local/bin on Mac | [64](../native/settings.blood) · tests/installed.py verifies a temporary home, repeat install and existing commands
 Agent skill | stable@0.3.4 | bunx skills add kitlangton/scrawl teaches an agent to read a paste and use the CLI; scrawl skill prints it. | Bundled SKILL.md and cueframe skill | [65](../assets/SKILL.md) · tests/installed.py compares CLI skill output with packaged and source copies
@@ -121,14 +121,14 @@ Auto-crop playground | stable@0.3.4 | scrawl autocrop --serve opens sliders that
 
 ## Export
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 scrawl export | stable@0.3.4 | One .mp4 with ink, pins and clicks burned in, cropped to the activity, audio in sync; --zoom eases toward clicks and marks. | MP4 with optional ink, clicks, fixed crop, eased activity zoom and HEVC | [71](../engine/export.blood) · test_export and camera bounds
 Export from the menu | experiment:videoExport | Export Last Capture as Video… saves to ~/Movies/Scrawl with progress beside the menu bar icon. | Export latest to Movies/Cueframe from the menu with elapsed time in the status item. No percentage estimate | [72](../viewer/session.blood) · tests/studio.py verifies a nine-second menu export. Check visible progress during a long export
 
 ## Install and updates
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 Mac download and Homebrew | stable@0.3.4 | A notarized DMG for Apple silicon, or brew install --cask kitlangton/tap/scrawl. | Ad-hoc signed ZIP and DMG with a local Homebrew cask. No notarization | [73](../Casks/cueframe.rb) · DMG verification and ad-hoc signature. Developer ID required for notarization
 Automatic updates | stable@0.3.4 | The Mac app updates itself with Sparkle; Check for Updates… is in the menu and Settings › About. | Opt-in upgrades on quit for the standard Homebrew cask installation. Direct downloads use a manual release link | [74](../native/updates.blood) · Update interval unit test. A live upgrade needs a previous cask install
@@ -141,7 +141,7 @@ Reopens after a grant | stable@0.3.4 | If a Screen Recording grant doesn't reach
 
 ## Platforms
 
-Function | Upstream state | Behavior | Cueframe 0.3.0 | Evidence and checks still needed
+Function | Upstream state | Behavior | Cueframe 0.3.1 | Evidence and checks still needed
 ---|---|---|---|---
 macOS | stable@0.3.4 | Apple silicon, macOS 15 or later; live transcription and Liquid Glass need macOS 26. | Apple silicon macOS 15+ using AppKit and ScreenCaptureKit | [81](../native/main.blood) · Native compilation, isolated recording and still verification
 Windows | stable@0.3.6 | Windows 10 (2004) and later on x64: the same app, without the iPhone, export, Sparkle or the tab URL. | Win32 overlay, monitor under pointer, area, isolated client capture, shortcuts, gesture logs, text and PNG clipboard. Native notification area menu. No UI Automation labels | [82](../win/main.blood) · Windows runner desktop capture. Physical multi-monitor and microphone tests pending

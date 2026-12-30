@@ -1,4 +1,4 @@
-# Verification for Cueframe 0.3.0
+# Verification for Cueframe 0.3.1
 
 The [83-row inventory](inventory.md) compares the product to Scrawl at [706ea6e](https://github.com/kitlangton/scrawl/tree/706ea6e45ac4486781f566e0473e04d8da30101a). The app has no Scrawl dependency. The integration suite can optionally invoke an installed reference executable for a compatibility test.
 
@@ -91,6 +91,6 @@ Run the following from a checkout of the release tag. The archive check covers n
 
 ~~~sh
 mkdir -p build/download
-gh release download v0.3.0 --dir build/download
+gh release download v0.3.1 --dir build/download
 python3 tests/release.py build/download
 ~~~

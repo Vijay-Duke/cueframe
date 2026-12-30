@@ -9,7 +9,7 @@ case "$(uname -m)" in
   x86_64) arch=x64; runtime=x86_64; asset=657374641; digest=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46 ;;
   *) exit 1 ;;
 esac
-dest="$PWD/build/Cueframe-0.3.0-linux-$arch.AppImage"
+dest="$PWD/build/Cueframe-0.3.1-linux-$arch.AppImage"
 mkdir "$stage/AppDir"
 curl -fLsS --retry 3 -H "Accept: application/octet-stream" \
   "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o "$stage/runtime" ||

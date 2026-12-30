@@ -99,6 +99,10 @@ jobs:
           .\cueframe-core.exe record --duration 3 --silent --out desktop.scrawl
           if ($LASTEXITCODE -ne 0) { throw "Recording failed" }
           .\cueframe-core.exe verify desktop.scrawl
+      - name: Verify narrated imports with absolute paths on Windows
+        run: python tests/download.py
+        env:
+          CUEFRAME_TEST_BINARY: cueframe-core.exe
       - uses: actions/upload-artifact@v4
         with:
           name: cueframe-core-Windows

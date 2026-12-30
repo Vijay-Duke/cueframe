@@ -11,10 +11,29 @@ pub fn directory(path:str) -> bool needs {std.sys.Fs} {
     let info = std.sys.Fs.stat(path) ?? return false
     info.kind == .Dir
 }
+// Blood's portable path join treats drive letters as relative components.
+// A file that FFmpeg is about to create cannot yet be resolved by the OS.
+priv fn output_path(cwd:str,path:str,windows:bool) -> str {
+    if !windows {return std.path.normalize(std.path.join(cwd,path))}
+    let p=path.replace("\\","/")
+    if p.starts_with("//") || (p.len()>=3 && p.byte(1)==':' && p.byte(2)=='/') {return p}
+    let base=cwd.replace("\\","/")
+    if p.starts_with("/") && base.len()>=2 && base.byte(1)==':' {return "${base[0..2]}$p"}
+    std.path.join(base,p)
+}
 pub fn fullpath(path:str) -> str needs {std.sys.Fs} {
     if exists(path) { return std.sys.Fs.resolve(path) ?? "" }
     let cwd = std.sys.Fs.resolve(".") ?? ""
-    std.path.normalize(std.path.join(cwd,path))
+    output_path(cwd,path,std.os.target_os()==2)
+}
+test "uncreated output paths preserve Windows drives and network shares" {
+    let base="D:\\capture"
+    assert output_path(base,"C:\\Work files\\clip.scrawl/audio.wav",true)=="C:/Work files/clip.scrawl/audio.wav"
+    assert output_path(base,"C:/output.mp4",true)=="C:/output.mp4"
+    assert output_path(base,"\\\\host\\share\\demo.wav",true)=="//host/share/demo.wav"
+    assert output_path(base,"\\tmp\\file",true)=="D:/tmp/file"
+    assert output_path(base,"take/audio.wav",true)=="D:/capture/take/audio.wav"
+    assert output_path("/tmp","clip/../movie",false)=="/tmp/movie"
 }
 pub fn json_file<T: std.Json>(path:str) -> Option<T> needs {std.sys.Fs} {
     let stat = std.sys.Fs.stat(path) ?? return .None

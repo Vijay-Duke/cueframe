@@ -18,24 +18,28 @@ stem = f"Cueframe-{version}-" + ("windows-x64" if windows else "linux-"+arch)
 package = stem + (".zip" if windows else ".tar.gz")
 with tempfile.TemporaryDirectory() as tmp:
     work=Path(tmp)
-    subprocess.run(["gh","release","download","v"+version,"--pattern",package,
-                    "--pattern","SHA256SUMS.txt","--dir",tmp],check=True)
-    expected = hashlib.sha256((work/package).read_bytes()).hexdigest()
-    assert f"{expected}  {package}" in (work/"SHA256SUMS.txt").read_text().splitlines()
-    if windows:
-        with zipfile.ZipFile(work/package) as z:
-            z.extractall(work)
+    candidate=os.environ.get("CUEFRAME_TEST_BINARY")
+    if candidate:
+        app=Path(candidate).resolve()
     else:
-        with tarfile.open(work/package) as t:
-            t.extractall(work,filter="data")
-    app=work/stem/("cueframe.exe" if windows else "cueframe")
+        subprocess.run(["gh","release","download","v"+version,"--pattern",package,
+                    "--pattern","SHA256SUMS.txt","--dir",tmp],check=True)
+        expected = hashlib.sha256((work/package).read_bytes()).hexdigest()
+        assert f"{expected}  {package}" in (work/"SHA256SUMS.txt").read_text().splitlines()
+        if windows:
+            with zipfile.ZipFile(work/package) as z:
+                z.extractall(work)
+        else:
+            with tarfile.open(work/package) as t:
+                t.extractall(work,filter="data")
+        app=work/stem/("cueframe.exe" if windows else "cueframe")
     models=work/"speech models"
     env=dict(os.environ,CUEFRAME_HOME=str(work/"captures"),CUEFRAME_MODEL_DIR=str(models))
     env.pop("GH_TOKEN",None)
     def run(*args):
         subprocess.run(args,env=env,cwd=work,timeout=180,check=True)
     run(app,"--version")
-    run(app,"verify",app.parent/"assets/Example")
+    run(app,"verify",(Path.cwd() if candidate else app.parent)/"assets/Example")
     run(app,"speech-model","--parakeet","--install")
     for i in (0,1):
         wav,=models.glob(f"*/test_wavs/{i}.wav")
